@@ -1,0 +1,61 @@
+# 依赖目录
+node_modules/
+oh_modules/
+**/node_modules/
+**/oh_modules/
+
+# 构建、测试、预览与缓存产物
+.hvigor/
+.preview/
+**/.preview/
+.test/
+**/.test/
+.cxx/
+**/.cxx/
+build/
+**/build/
+coverage/
+*.hap
+*.hsp
+*.app
+
+# 签名配置、证书与本地密钥（严禁提交）
+.sign/
+*.p12
+*.cer
+*.p7b
+*.csr
+*.jks
+*.keystore
+agconnect-services.json
+.env
+.env.*
+!.env.example
+
+# IDE 与本地环境配置
+.idea/
+.deveco/
+.vscode/
+.clangd/
+local.properties
+*.iml
+
+# 日志、内存快照与临时文件
+*.log
+*.hprof
+*.tmp
+*.bak
+*.swp
+*.swo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 操作系统元数据
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# 本地 Agent 技能（仅本地保留，不随仓库提交）
+.agents/

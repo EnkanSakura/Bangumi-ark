@@ -1,0 +1,156 @@
+{
+  "routerMap": [
+    {
+      "name": "SubjectDetail",
+      "pageSourceFile": "src/main/ets/pages/SubjectDetailPage.ets",
+      "buildFunction": "SubjectDetailPageBuilder",
+      "data": {
+        "description": "Bangumi subject detail page"
+      }
+    },
+    {
+      "name": "Search",
+      "pageSourceFile": "src/main/ets/pages/SearchPage.ets",
+      "buildFunction": "SearchPageBuilder",
+      "data": {
+        "description": "Bangumi subject search page"
+      }
+    },
+    {
+      "name": "TopicDetail",
+      "pageSourceFile": "src/main/ets/pages/TopicDetailPage.ets",
+      "buildFunction": "TopicDetailPageBuilder",
+      "data": {
+        "description": "Bangumi Rakuen topic detail page"
+      }
+    },
+    {
+      "name": "Settings",
+      "pageSourceFile": "src/main/ets/pages/SettingsPage.ets",
+      "buildFunction": "SettingsPageBuilder",
+      "data": {
+        "description": "Bangumi app settings page"
+      }
+    },
+    {
+      "name": "EpisodeDetail",
+      "pageSourceFile": "src/main/ets/pages/EpisodeDetailPage.ets",
+      "buildFunction": "EpisodeDetailPageBuilder",
+      "data": {
+        "description": "Bangumi episode discussion page"
+      }
+    },
+    {
+      "name": "CharacterDetail",
+      "pageSourceFile": "src/main/ets/pages/CharacterDetailPage.ets",
+      "buildFunction": "CharacterDetailPageBuilder",
+      "data": {
+        "description": "Bangumi character detail page"
+      }
+    },
+    {
+      "name": "PersonDetail",
+      "pageSourceFile": "src/main/ets/pages/PersonDetailPage.ets",
+      "buildFunction": "PersonDetailPageBuilder",
+      "data": {
+        "description": "Bangumi person/staff detail page"
+      }
+    },
+    {
+      "name": "Channel",
+      "pageSourceFile": "src/main/ets/pages/ChannelPage.ets",
+      "buildFunction": "ChannelPageBuilder",
+      "data": {
+        "description": "Bangumi channel aggregation page"
+      }
+    },
+    {
+      "name": "RankList",
+      "pageSourceFile": "src/main/ets/pages/RankListPage.ets",
+      "buildFunction": "RankListPageBuilder",
+      "data": {
+        "description": "Bangumi high score leaderboard page"
+      }
+    },
+    {
+      "name": "NewSeason",
+      "pageSourceFile": "src/main/ets/pages/NewSeasonPage.ets",
+      "buildFunction": "NewSeasonPageBuilder",
+      "data": {
+        "description": "Bangumi seasonal new works browser"
+      }
+    },
+    {
+      "name": "CatalogList",
+      "pageSourceFile": "src/main/ets/pages/CatalogListPage.ets",
+      "buildFunction": "CatalogListPageBuilder",
+      "data": {
+        "description": "Bangumi catalogs browser"
+      }
+    },
+    {
+      "name": "CatalogDetail",
+      "pageSourceFile": "src/main/ets/pages/CatalogDetailPage.ets",
+      "buildFunction": "CatalogDetailPageBuilder",
+      "data": {
+        "description": "Bangumi catalog detail page"
+      }
+    },
+    {
+      "name": "Yearbook",
+      "pageSourceFile": "src/main/ets/pages/YearbookPage.ets",
+      "buildFunction": "YearbookPageBuilder",
+      "data": {
+        "description": "Bangumi annual awards yearbook"
+      }
+    },
+    {
+      "name": "TagBrowser",
+      "pageSourceFile": "src/main/ets/pages/TagBrowserPage.ets",
+      "buildFunction": "TagBrowserPageBuilder",
+      "data": {
+        "description": "Bangumi tag cloud and filtered subjects browser"
+      }
+    },
+    {
+      "name": "BlogList",
+      "pageSourceFile": "src/main/ets/pages/BlogListPage.ets",
+      "buildFunction": "BlogListPageBuilder",
+      "data": {
+        "description": "Bangumi reviews and blogs list"
+      }
+    },
+    {
+      "name": "BlogDetail",
+      "pageSourceFile": "src/main/ets/pages/BlogDetailPage.ets",
+      "buildFunction": "BlogDetailPageBuilder",
+      "data": {
+        "description": "Bangumi review blog detail page"
+      }
+    },
+    {
+      "name": "GroupList",
+      "pageSourceFile": "src/main/ets/pages/GroupListPage.ets",
+      "buildFunction": "GroupListPageBuilder",
+      "data": {
+        "description": "Bangumi popular groups list"
+      }
+    },
+    {
+      "name": "GroupDetail",
+      "pageSourceFile": "src/main/ets/pages/GroupDetailPage.ets",
+      "buildFunction": "GroupDetailPageBuilder",
+      "data": {
+        "description": "Bangumi group detail and topics page"
+      }
+    },
+    {
+      "name": "WebLogin",
+      "pageSourceFile": "src/main/ets/pages/WebLoginPage.ets",
+      "buildFunction": "WebLoginPageBuilder",
+      "data": {
+        "description": "Bangumi web cookie login sync page"
+      }
+    }
+  ]
+}

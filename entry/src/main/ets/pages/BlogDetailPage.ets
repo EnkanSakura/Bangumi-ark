@@ -1,0 +1,269 @@
+import { HdsNavDestination, HdsNavDestinationTitleMode, HideMode } from '@kit.UIDesignKit';
+import { RouteNames } from '../common/Constants';
+import { DesignTokens } from '../common/DesignTokens';
+import {
+  BlogDetailData,
+  BlogDetailRouteParam,
+  SubjectDetailRouteParam,
+  TopicReplyItem
+} from '../model/BangumiModels';
+import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
+import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { AppSessionStore } from '../viewmodel/AppSessionStore';
+import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
+import {
+  BgmErrorView,
+  BgmLoadingView
+} from '../views/components/CommonComponents';
+
+@Builder
+export function BlogDetailPageBuilder() {
+  BlogDetailPage()
+}
+
+@ComponentV2
+struct BlogDetailPage {
+  private navPathStack: NavPathStack = new NavPathStack();
+  private scroller: Scroller = new Scroller();
+  @Local session: AppSessionStore = AppSessionStore.getInstance();
+
+  @Local blogId: string = '';
+  @Local titleHint: string = '日志详情';
+  @Local authorHint: string = '';
+  @Local subjectIdHint: number = 0;
+  @Local subjectTitleHint: string = '';
+  @Local detail: BlogDetailData = new BlogDetailData();
+  @Local isLoading: boolean = false;
+  @Local errorMessage: string = '';
+
+  private async loadData(id: string): Promise<void> {
+    this.blogId = id;
+    const cached: BlogDetailData | null = BangumiRepository.loadCachedJson<BlogDetailData>(`blog_detail_${id}`);
+    if (cached !== null && (cached.content.length > 0 || cached.title.length > 0)) {
+      this.detail = cached;
+    } else {
+      this.isLoading = true;
+    }
+    this.errorMessage = '';
+    const res: RepoResponse<BlogDetailData | null> = await BangumiRepository.fetchBlogDetail(id);
+    if (res.ok && res.data !== null) {
+      this.detail = res.data;
+    } else if (this.detail.content.length === 0) {
+      this.errorMessage = res.errorMessage;
+    }
+    this.isLoading = false;
+  }
+
+  private openRelatedSubject(): void {
+    const sid: number = this.detail.subjectId > 0 ? this.detail.subjectId : this.subjectIdHint;
+    if (sid <= 0) {
+      return;
+    }
+    const param: SubjectDetailRouteParam = {
+      subjectId: sid,
+      titleHint: this.detail.subjectTitle.length > 0 ? this.detail.subjectTitle : this.subjectTitleHint,
+      coverHint: ''
+    };
+    this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
+  }
+
+  @Builder
+  private buildReplyRow(reply: TopicReplyItem) {
+    Row({ space: 10 }) {
+      if (reply.isSubReply) {
+        Column().width(20)
+      }
+      BgmNetworkImage({
+        imgUrl: reply.avatarUrl,
+        imgWidth: reply.isSubReply ? 26 : 32,
+        imgHeight: reply.isSubReply ? 26 : 32,
+        imgRadius: reply.isSubReply ? 13 : 16,
+        fallbackIcon: $r('sys.symbol.person_fill'),
+        fallbackIconSize: 14
+      })
+      Column({ space: 4 }) {
+        Row({ space: 6 }) {
+          Text(reply.authorName.length > 0 ? reply.authorName : '班友')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.session.accentStrongColor())
+          Text(reply.floorText)
+            .fontSize(11)
+            .fontColor($r('app.color.text_tertiary'))
+          Blank()
+          if (reply.timeText.length > 0) {
+            Text(reply.timeText)
+              .fontSize(10)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+        }
+        .width('100%')
+
+        Text(reply.content)
+          .fontSize(this.session.settings.scaledFont(13))
+          .fontColor($r('app.color.text_primary'))
+          .lineHeight(20)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding(reply.isSubReply ? 10 : 12)
+    .backgroundColor(reply.isSubReply ? $r('app.color.bg_surface_muted') : $r('app.color.bg_surface'))
+    .borderRadius(DesignTokens.RADIUS_SM)
+    .alignItems(VerticalAlign.Top)
+  }
+
+  build() {
+    HdsNavDestination() {
+      Column() {
+        if (this.isLoading && this.detail.content.length === 0) {
+          Scroll(this.scroller) {
+            BgmLoadingView({ message: '加载日志正文…' })
+          }
+          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
+          .width('100%')
+          .height('100%')
+        } else if (this.errorMessage.length > 0 && this.detail.content.length === 0) {
+          Scroll(this.scroller) {
+            BgmErrorView({
+              message: this.errorMessage,
+              onRetry: () => {
+                this.loadData(this.blogId);
+              }
+            })
+          }
+          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
+          .width('100%')
+          .height('100%')
+        } else {
+          List({ space: 10, scroller: this.scroller }) {
+            ListItem() {
+              Column({ space: 12 }) {
+                Text(this.detail.title.length > 0 ? this.detail.title : this.titleHint)
+                  .fontSize(19)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.text_primary'))
+                  .lineHeight(26)
+
+                Row({ space: 10 }) {
+                  BgmNetworkImage({
+                    imgUrl: this.detail.authorAvatar,
+                    imgWidth: 32,
+                    imgHeight: 32,
+                    imgRadius: 16,
+                    fallbackIcon: $r('sys.symbol.person_fill'),
+                    fallbackIconSize: 16
+                  })
+                  Column({ space: 2 }) {
+                    Text(this.detail.authorName.length > 0 ? this.detail.authorName : this.authorHint)
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.session.accentStrongColor())
+                    if (this.detail.createdAt.length > 0) {
+                      Text(this.detail.createdAt)
+                        .fontSize(11)
+                        .fontColor($r('app.color.text_tertiary'))
+                    }
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                }
+
+                if (this.detail.subjectId > 0 || this.subjectIdHint > 0) {
+                  Button(`关联条目：${this.detail.subjectTitle.length > 0 ? this.detail.subjectTitle : this.subjectTitleHint}`, {
+                    type: ButtonType.Capsule,
+                    buttonStyle: ButtonStyleMode.NORMAL
+                  })
+                    .height(32)
+                    .fontSize(12)
+                    .fontColor($r('app.color.bgm_blue'))
+                    .backgroundColor($r('app.color.bgm_blue_soft'))
+                    .padding({ left: 12, right: 12 })
+                    .onClick(() => {
+                      this.openRelatedSubject();
+                    })
+                }
+
+                Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+                Text(this.detail.content.length > 0 ? this.detail.content : '暂无正文内容')
+                  .fontSize(this.session.settings.scaledFont(15))
+                  .fontColor($r('app.color.text_primary'))
+                  .lineHeight(25)
+                  .copyOption(CopyOptions.InApp)
+              }
+              .width('100%')
+              .padding(16)
+              .backgroundColor($r('app.color.bg_surface'))
+              .borderRadius(DesignTokens.RADIUS_MD)
+              .alignItems(HorizontalAlign.Start)
+            }
+
+            if (this.detail.replies.length > 0) {
+              ListItem() {
+                Text(`全部回复 (${this.detail.replies.length})`)
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.text_secondary'))
+                  .padding({ top: 4, bottom: 2 })
+              }
+
+              ForEach(this.detail.replies, (reply: TopicReplyItem) => {
+                ListItem() {
+                  this.buildReplyRow(reply)
+                }
+              }, (reply: TopicReplyItem) => `brep_${reply.postId}`)
+            }
+          }
+          .width('100%')
+          .height('100%')
+          .constraintSize({ maxWidth: 880 })
+          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 6)
+          .contentEndOffset(this.session.bottomAvoidHeight + 28)
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor($r('app.color.bg_canvas'))
+    }
+    .titleMode(HdsNavDestinationTitleMode.MINI)
+    .titleBar({
+      enableComponentSafeArea: false,
+      avoidLayoutSafeArea: true,
+      style: ImmersiveHelper.buildTitleBarStyle(this.session.settings.materialStyle),
+      content: {
+        title: {
+          mainTitle: '日志详情',
+          subTitle: this.detail.authorName.length > 0 ? this.detail.authorName : this.authorHint
+        }
+      }
+    })
+    .dynamicHideTitleBar({
+      hideTitleArea: this.session.settings.autoHideBarsOnScroll,
+      hideBottomBuilder: false,
+      hideStatusBar: false,
+      mode: HideMode.SCROLL_UP,
+      hideOffset: 0,
+      hideRatio: 1.0
+    })
+    .bindToScrollable([this.scroller])
+    .withTheme({ enableThemeColorMode: true })
+    .backgroundColor($r('app.color.bg_canvas'))
+    .onReady((ctx: NavDestinationContext) => {
+      this.navPathStack = ctx.pathStack;
+      const p: BlogDetailRouteParam | null | undefined = ctx.pathInfo.param as BlogDetailRouteParam | null | undefined;
+      if (p !== null && p !== undefined && p.blogId.length > 0) {
+        this.titleHint = p.titleHint;
+        this.authorHint = p.authorHint;
+        this.subjectIdHint = p.subjectIdHint;
+        this.subjectTitleHint = p.subjectTitleHint;
+        this.loadData(p.blogId);
+      }
+    })
+  }
+}

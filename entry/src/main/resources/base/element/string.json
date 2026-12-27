@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Bangumi 番组计划主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Bangumi 番组计划客户端入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Bangumi"
+    },
+    {
+      "name": "tab_discover",
+      "value": "发现"
+    },
+    {
+      "name": "tab_progress",
+      "value": "进度"
+    },
+    {
+      "name": "tab_rakuen",
+      "value": "超展开"
+    },
+    {
+      "name": "tab_timeline",
+      "value": "时光机"
+    }
+  ]
+}

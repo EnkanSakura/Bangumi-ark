@@ -1,0 +1,404 @@
+import { DesignTokens } from '../common/DesignTokens';
+import { EpisodeItem, SubjectItem } from '../model/BangumiModels';
+import { ImmersiveHelper, ScrollHideDetector } from '../utils/ImmersiveHelper';
+import { AppSessionStore } from '../viewmodel/AppSessionStore';
+import { ProgressSubjectCardVM, ProgressViewModel } from '../viewmodel/ProgressViewModel';
+import {
+  BgmEmptyView,
+  BgmEpisodeActionSheetContent,
+  BgmEpisodeGridCell,
+  BgmErrorView,
+  BgmImmersiveRefresh,
+  BgmLoadingView
+} from './components/CommonComponents';
+import { BgmNetworkImage } from './components/BgmNetworkImage';
+
+@ComponentV2
+export struct ProgressTabView {
+  @Param vm: ProgressViewModel = new ProgressViewModel();
+  @Param scroller: Scroller = new Scroller();
+  @Param topContentOffset: number = 80;
+  @Event onOpenSubject: (subject: SubjectItem, cardId: string) => void = () => {};
+  @Event onOpenEpisodeDiscussion: (card: ProgressSubjectCardVM, ep: EpisodeItem) => void = () => {};
+
+  @Local session: AppSessionStore = AppSessionStore.getInstance();
+  private scrollDetector: ScrollHideDetector = new ScrollHideDetector();
+
+  @Local showEpisodeSheet: boolean = false;
+  @Local activeCard: ProgressSubjectCardVM | null = null;
+  @Local activeEpisode: EpisodeItem = new EpisodeItem();
+
+  aboutToAppear(): void {
+    this.vm.ensureLoaded();
+  }
+
+  private showToast(message: string): void {
+    if (message.length === 0) {
+      return;
+    }
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: message, duration: 1800 });
+    } catch (e) {
+      // Ignore toast failure if context is detaching
+    }
+  }
+
+  private openEpisodeMenu(card: ProgressSubjectCardVM, ep: EpisodeItem): void {
+    this.activeCard = card;
+    this.activeEpisode = ep;
+    this.showEpisodeSheet = true;
+  }
+
+  private handleTapEpisode(card: ProgressSubjectCardVM, ep: EpisodeItem): void {
+    const action: string = this.session.settings.episodeTapAction;
+    if (action === 'sheet' || action === 'preview') {
+      this.openEpisodeMenu(card, ep);
+      return;
+    }
+    this.vm.toggleEpisode(card, ep).then((msg: string) => {
+      this.showToast(msg);
+    });
+  }
+
+  private openCardDetail(card: ProgressSubjectCardVM): void {
+    const stub: SubjectItem = new SubjectItem();
+    stub.id = card.subjectId;
+    stub.subjectType = card.subjectType;
+    stub.name = card.subTitle;
+    stub.nameCn = card.title;
+    stub.coverUrl = card.coverUrl;
+    this.onOpenSubject(stub, `prog_card_${card.subjectId}`);
+  }
+
+  private visibleEpisodes(card: ProgressSubjectCardVM): EpisodeItem[] {
+    const showUnaired: boolean = this.session.settings.showUnairedEpisodes;
+    const filtered: EpisodeItem[] = [];
+    for (let i: number = 0; i < card.episodes.length && filtered.length < 24; i++) {
+      const ep: EpisodeItem = card.episodes[i];
+      if (!showUnaired && !ep.isAired() && ep.userStatus === 0) {
+        continue;
+      }
+      filtered.push(ep);
+    }
+    return filtered;
+  }
+
+  @Builder
+  private buildEpisodeSheet() {
+    BgmEpisodeActionSheetContent({
+      episode: this.activeEpisode,
+      subjectTitle: this.activeCard !== null ? this.activeCard.title : '',
+      showDiscussionAction: true,
+      onSelectStatus: (statusCode: number) => {
+        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
+        const epRef: EpisodeItem = this.activeEpisode;
+        this.showEpisodeSheet = false;
+        if (cardRef !== null) {
+          this.vm.setEpisodeStatus(cardRef, epRef, statusCode).then((msg: string) => {
+            this.showToast(msg);
+          });
+        }
+      },
+      onWatchUpTo: () => {
+        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
+        const epRef: EpisodeItem = this.activeEpisode;
+        this.showEpisodeSheet = false;
+        if (cardRef !== null) {
+          this.vm.watchUpToEpisode(cardRef, epRef).then((msg: string) => {
+            this.showToast(msg);
+          });
+        }
+      },
+      onOpenDiscussion: () => {
+        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
+        const epRef: EpisodeItem = this.activeEpisode;
+        this.showEpisodeSheet = false;
+        if (cardRef !== null) {
+          this.onOpenEpisodeDiscussion(cardRef, epRef);
+        }
+      },
+      onClose: () => {
+        this.showEpisodeSheet = false;
+      }
+    })
+  }
+
+  @Builder
+  private buildLegendBar() {
+    Row({ space: 12 }) {
+      Row({ space: 4 }) {
+        Column()
+          .width(10)
+          .height(10)
+          .borderRadius(2)
+          .backgroundColor($r('app.color.ep_watched_bg'))
+        Text('看过')
+          .fontSize(11)
+          .fontColor($r('app.color.text_tertiary'))
+      }
+      Row({ space: 4 }) {
+        Column()
+          .width(10)
+          .height(10)
+          .borderRadius(2)
+          .backgroundColor($r('app.color.ep_air_bg'))
+          .border({ width: 0.6, color: $r('app.color.bgm_blue') })
+        Text('已播未看')
+          .fontSize(11)
+          .fontColor($r('app.color.text_tertiary'))
+      }
+      Row({ space: 4 }) {
+        Column()
+          .width(10)
+          .height(10)
+          .borderRadius(2)
+          .backgroundColor($r('app.color.ep_queue_bg'))
+        Text('想看')
+          .fontSize(11)
+          .fontColor($r('app.color.text_tertiary'))
+      }
+      Row({ space: 4 }) {
+        Column()
+          .width(10)
+          .height(10)
+          .borderRadius(2)
+          .backgroundColor($r('app.color.ep_drop_bg'))
+        Text('抛弃')
+          .fontSize(11)
+          .fontColor($r('app.color.text_tertiary'))
+      }
+      Blank()
+      Text('长按格子可批量')
+        .fontSize(11)
+        .fontColor(this.session.accentStrongColor())
+    }
+    .width('100%')
+    .padding({ top: 4, bottom: 2 })
+  }
+
+  @Builder
+  private buildTopSpacerAndLegend() {
+    Column() {
+      Column()
+        .width('100%')
+        .height(this.topContentOffset + 6)
+      this.buildLegendBar()
+    }
+    .width('100%')
+    .padding({ bottom: this.session.settings.listSpace() })
+  }
+
+  @Builder
+  private buildProgressCard(card: ProgressSubjectCardVM) {
+    Column({ space: 12 }) {
+      Row({ space: 12 }) {
+        Column() {
+          BgmNetworkImage({
+            imgUrl: card.coverUrl,
+            imgWidth: 64,
+            imgHeight: 90,
+            imgRadius: DesignTokens.RADIUS_SM,
+            fallbackIcon: $r('sys.symbol.picture'),
+            fallbackIconSize: 20
+          })
+        }
+        .onClick(() => {
+          this.openCardDetail(card);
+        })
+
+        Column({ space: 6 }) {
+          Row({ space: 8 }) {
+            Text(this.session.settings.formatTitle(card.title, card.subTitle))
+              .fontSize(this.session.settings.scaledFont(15))
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_primary'))
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+              .onClick(() => {
+                this.openCardDetail(card);
+              })
+
+            Button('+1', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .enabled(!card.isSyncing)
+              .onClick(() => {
+                ImmersiveHelper.triggerLightHaptic(this.session.settings.enableGridHaptic);
+                this.vm.watchNextEpisode(card).then((msg: string) => {
+                  this.showToast(msg);
+                });
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
+
+          Row() {
+            Text(card.progressLabel)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.bgm_blue'))
+            Blank()
+            if (!card.isCloud) {
+              Button('移除', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.TEXTUAL })
+                .height(24)
+                .fontSize(11)
+                .fontColor($r('app.color.text_tertiary'))
+                .padding({ left: 6, right: 6 })
+                .onClick(() => {
+                  this.vm.removeLocalCard(card.subjectId);
+                })
+            }
+          }
+          .width('100%')
+
+          Progress({ value: Math.round(card.progressRatio * 100), total: 100, type: ProgressType.Linear })
+            .width('100%')
+            .color($r('app.color.ep_watched_bg'))
+            .backgroundColor($r('app.color.bg_surface_muted'))
+            .style({ strokeWidth: 6, enableSmoothEffect: true })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .justifyContent(FlexAlign.SpaceBetween)
+        .constraintSize({ minHeight: 90 })
+      }
+      .width('100%')
+
+      if (card.episodes.length > 0) {
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          ForEach(this.visibleEpisodes(card), (ep: EpisodeItem) => {
+            Column() {
+              BgmEpisodeGridCell({
+                episode: ep,
+                onTapEpisode: (target: EpisodeItem) => {
+                  this.handleTapEpisode(card, target);
+                },
+                onLongPressEpisode: (target: EpisodeItem) => {
+                  this.openEpisodeMenu(card, target);
+                }
+              })
+            }
+            .margin({ right: 6, bottom: 6 })
+          }, (ep: EpisodeItem) => `p_${card.subjectId}_${ep.id}_${ep.userStatus}`)
+
+          if (card.episodes.length > 24) {
+            Button(`+${card.episodes.length - 24} 全部`, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+              .height(30)
+              .fontSize(11)
+              .fontColor(this.session.accentStrongColor())
+              .backgroundColor(this.session.accentSoftColor())
+              .padding({ left: 10, right: 10 })
+              .margin({ bottom: 6 })
+              .onClick(() => {
+                this.openCardDetail(card);
+              })
+          }
+        }
+        .width('100%')
+      } else {
+        Text('点击封面进入详情查看全部章节')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+      }
+    }
+    .width('100%')
+    .padding(this.session.settings.cardPadding())
+    .backgroundColor($r('app.color.bg_surface'))
+    .borderRadius(DesignTokens.RADIUS_MD)
+    .id(`prog_card_${card.subjectId}`)
+  }
+
+  build() {
+    Column() {
+      BgmImmersiveRefresh({
+        refreshing: this.vm.isRefreshing,
+        topOffset: this.topContentOffset,
+        onRefresh: () => {
+          this.vm.refresh();
+        }
+      }) {
+        if (this.vm.isLoading && this.vm.cards.length === 0) {
+        Scroll(this.scroller) {
+          BgmLoadingView({ message: '正在同步追番进度格子…' })
+        }
+        .padding({ top: this.topContentOffset + 6 })
+        .clip(false)
+        .width('100%')
+        .height('100%')
+      } else if (this.vm.errorMessage.length > 0 && this.vm.cards.length === 0) {
+        Scroll(this.scroller) {
+          BgmErrorView({
+            message: this.vm.errorMessage,
+            onRetry: () => {
+              this.vm.loadProgress(false);
+            }
+          })
+        }
+        .padding({ top: this.topContentOffset + 6 })
+        .clip(false)
+        .width('100%')
+        .height('100%')
+      } else if (this.vm.cards.length === 0) {
+        Scroll(this.scroller) {
+          BgmEmptyView({
+            title: this.session.isLoggedIn ? '当前分类还没有追番条目' : '还没有正在追的番剧',
+            subtitle: this.session.isLoggedIn
+              ? '去「发现」逛逛每日放送或高分榜，将喜欢的作品标记为在看吧'
+              : '你可以一键导入今日热播新番体验五态进度格子，或在条目详情页加入追番（如需同步云端进度，可前往「时光机 → 应用设置」绑定账号）',
+            actionLabel: this.session.isLoggedIn ? '' : '导入今日热播新番体验',
+            onAction: () => {
+              this.vm.importTodayPopularAnime().then((msg: string) => {
+                this.showToast(msg);
+              });
+            }
+          })
+        }
+        .padding({ top: this.topContentOffset + 6 })
+        .clip(false)
+        .width('100%')
+        .height('100%')
+      } else {
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItemGroup({ header: this.buildTopSpacerAndLegend(), space: this.session.settings.listSpace() }) {
+            ForEach(this.vm.cards, (card: ProgressSubjectCardVM) => {
+              ListItem() {
+                this.buildProgressCard(card)
+              }
+            }, (card: ProgressSubjectCardVM) => `prog_${card.subjectId}_${card.watchedCount}_${card.episodes.length}_${this.session.settings.showUnairedEpisodes}`)
+          }
+        }
+        .lanes(this.session.isWideScreen() ? 2 : 1, 12)
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .cachedCount(3, true)
+        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+        .contentEndOffset(this.session.bottomAvoidHeight + 92)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+        .onDidScroll((scrollOffset: number) => {
+          const curY: number = this.scroller.currentOffset()?.yOffset ?? 0;
+          this.scrollDetector.onDidScroll(scrollOffset, curY, (hidden: boolean) => {
+            this.session.setBarsHidden(hidden);
+          });
+        })
+      }
+      }
+    }
+    .clip(false)
+    .width('100%')
+    .height('100%')
+    .bindSheet(this.showEpisodeSheet, this.buildEpisodeSheet(), {
+      detents: [SheetSize.FIT_CONTENT, SheetSize.MEDIUM],
+      dragBar: true,
+      showClose: false,
+      systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
+      onDisappear: () => {
+        this.showEpisodeSheet = false;
+      }
+    })
+  }
+}

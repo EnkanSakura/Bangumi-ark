@@ -1,0 +1,5 @@
+# Keep API JSON models and route builders when obfuscation is enabled
+-enable-property-obfuscation
+-enable-toplevel-obfuscation
+-enable-filename-obfuscation
+-enable-export-obfuscation
