@@ -254,12 +254,12 @@ export class AppSettings {
 
   cardPadding(): number {
     if (this.densityMode === 'compact') {
-      return 11;
+      return 12;
     }
     if (this.densityMode === 'comfortable') {
-      return 16;
+      return 20;
     }
-    return 14;
+    return 16;
   }
 
   listSpace(): number {
@@ -267,9 +267,9 @@ export class AppSettings {
       return 8;
     }
     if (this.densityMode === 'comfortable') {
-      return 14;
+      return 16;
     }
-    return 10;
+    return 12;
   }
 
   formatTitle(nameCn: string, nameOrig: string): string {

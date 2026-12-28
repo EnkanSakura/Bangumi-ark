@@ -190,7 +190,7 @@ export struct TimeCapsuleTabView {
             ListItem() {
               this.buildEventRow(evt)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }, (evt: TimelineEventItem) => evt.id)
         }
         .width('100%')
@@ -198,7 +198,7 @@ export struct TimeCapsuleTabView {
         .constraintSize({ maxWidth: 920 })
         .clip(false)
         .cachedCount(3, true)
-        .contentEndOffset(this.session.bottomAvoidHeight + 92)
+        .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .onDidScroll((scrollOffset: number) => {

@@ -375,8 +375,8 @@ export struct ProgressTabView {
         .height('100%')
         .clip(false)
         .cachedCount(3, true)
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-        .contentEndOffset(this.session.bottomAvoidHeight + 92)
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .onDidScroll((scrollOffset: number) => {

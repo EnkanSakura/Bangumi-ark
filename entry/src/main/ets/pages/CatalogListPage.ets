@@ -109,34 +109,31 @@ struct CatalogListPage {
           this.loadData(true);
         }
       }) {
-        if (this.isLoading && this.items.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '加载 Bangumi 精选目录…' })
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItem() {
+            Column()
+              .width('100%')
+              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
           }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.items.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(false);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.items.length === 0) {
-          Scroll(this.scroller) {
-            BgmEmptyView({ title: '暂无目录', subtitle: '下拉刷新重试' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+
+          if (this.isLoading && this.items.length === 0) {
+            ListItem() {
+              BgmLoadingView({ message: '加载 Bangumi 精选目录…' })
+            }
+          } else if (this.errorMessage.length > 0 && this.items.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.errorMessage,
+                onRetry: () => {
+                  this.loadData(false);
+                }
+              })
+            }
+          } else if (this.items.length === 0) {
+            ListItem() {
+              BgmEmptyView({ title: '暂无目录', subtitle: '下拉刷新重试' })
+            }
+          } else {
             ForEach(this.items, (cat: CatalogItem) => {
               ListItem() {
                 Row({ space: 12 }) {
@@ -190,18 +187,17 @@ struct CatalogListPage {
                   this.openCatalogDetail(cat);
                 })
               }
+              .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
             }, (cat: CatalogItem) => `cat_${cat.id}`)
           }
-          .width('100%')
-          .height('100%')
-          .constraintSize({ maxWidth: 920 })
-          .clip(false)
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .width('100%')
+        .height('100%')
+        .constraintSize({ maxWidth: 920 })
+        .clip(false)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

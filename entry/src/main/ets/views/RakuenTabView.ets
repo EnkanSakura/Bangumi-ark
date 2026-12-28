@@ -145,7 +145,7 @@ export struct RakuenTabView {
               this.vm.updateKeyword(val);
             })
         }
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 4, bottom: 2 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
 
         if (this.vm.isLoading && this.vm.allTopics.length === 0) {
           ListItem() {
@@ -172,7 +172,7 @@ export struct RakuenTabView {
             ListItem() {
               this.buildTopicRow(topic)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }, (topic: RakuenTopicItem) => `${topic.topicType}_${topic.id}`)
         }
       }
@@ -181,7 +181,7 @@ export struct RakuenTabView {
       .constraintSize({ maxWidth: 920 })
       .clip(false)
       .cachedCount(3, true)
-      .contentEndOffset(this.session.bottomAvoidHeight + 92)
+      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onDidScroll((scrollOffset: number) => {

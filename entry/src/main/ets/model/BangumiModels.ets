@@ -56,6 +56,7 @@ export interface BgmSubjectRaw {
   rating?: BgmRatingRaw;
   collection?: BgmCollectionStatsRaw;
   tags?: BgmTagRaw[];
+  infobox?: BgmInfoboxEntryRaw[];
 }
 
 export interface BgmCalendarWeekdayRaw {
@@ -341,6 +342,7 @@ export class SubjectItem {
   droppedCount: number = 0;
   tags: SubjectTagItem[] = [];
   ratingBuckets: RatingBucket[] = [];
+  infobox: InfoboxRow[] = [];
 
   displayTitle(lang: string = 'cn'): string {
     const cn: string = this.nameCn.trim();
@@ -714,6 +716,84 @@ export class ChannelPageData {
   blogs: ChannelBlogItem[] = [];
   discuss: ChannelDiscussItem[] = [];
   tags: ChannelTagItem[] = [];
+}
+
+export class SubjectTopicItem {
+  topicId: string = '';
+  title: string = '';
+  authorName: string = '';
+  replyCount: number = 0;
+  timeText: string = '';
+  webUrl: string = '';
+}
+
+export class SubjectBoardData {
+  blogs: ChannelBlogItem[] = [];
+  topics: SubjectTopicItem[] = [];
+}
+
+export interface AnitabiPointRaw {
+  id?: string;
+  cn?: string;
+  name?: string;
+  image?: string;
+  ep?: number;
+  s?: number;
+  geo?: number[];
+  origin?: string;
+  originURL?: string;
+}
+
+export interface AnitabiSubjectRaw {
+  id?: number;
+  cn?: string;
+  title?: string;
+  city?: string;
+  cover?: string;
+  color?: string;
+  pointsLength?: number;
+  imagesLength?: number;
+  litePoints?: AnitabiPointRaw[];
+}
+
+export class AnitabiPointItem {
+  id: string = '';
+  cn: string = '';
+  name: string = '';
+  imageUrl: string = '';
+  ep: number = 0;
+  seconds: number = 0;
+  lat: number = 0;
+  lng: number = 0;
+  origin: string = '';
+  originUrl: string = '';
+
+  displayName(): string {
+    return this.cn.trim().length > 0 ? this.cn.trim() : this.name.trim();
+  }
+
+  epLabel(): string {
+    if (this.ep <= 0 && this.seconds <= 0) {
+      return '';
+    }
+    const epPart: string = this.ep > 0 ? `EP.${this.ep}` : '';
+    if (this.seconds <= 0) {
+      return epPart;
+    }
+    const mins: number = Math.floor(this.seconds / 60);
+    const secs: number = Math.floor(this.seconds % 60);
+    const secStr: string = `${secs}`.padStart(2, '0');
+    return epPart.length > 0 ? `${epPart} · ${mins}:${secStr}` : `${mins}:${secStr}`;
+  }
+}
+
+export class AnitabiSubjectData {
+  subjectId: number = 0;
+  city: string = '';
+  pointsLength: number = 0;
+  imagesLength: number = 0;
+  points: AnitabiPointItem[] = [];
+  mapUrl: string = '';
 }
 
 export class CatalogItem {

@@ -162,11 +162,17 @@ struct NewSeasonPage {
       }) {
         List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
           ListItem() {
+            Column()
+              .width('100%')
+              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
+          }
+
+          ListItem() {
             Column({ space: 4 }) {
               BgmNativeChipBar({
                 labels: this.yearLabels(),
                 selectedIndex: Math.max(0, this.years.indexOf(this.selectedYear)),
-                inTitleBar: true,
+                inTitleBar: false,
                 verticalPadding: 3,
                 onSelectIndex: (idx: number) => {
                   if (idx >= 0 && idx < this.years.length) {
@@ -178,7 +184,7 @@ struct NewSeasonPage {
               BgmNativeChipBar({
                 labels: this.sortLabels,
                 selectedIndex: Math.max(0, this.sortKeys.indexOf(this.selectedSort)),
-                inTitleBar: true,
+                inTitleBar: false,
                 verticalPadding: 3,
                 onSelectIndex: (idx: number) => {
                   if (idx >= 0 && idx < this.sortKeys.length) {
@@ -223,7 +229,7 @@ struct NewSeasonPage {
                   }
                 })
               }
-              .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+              .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
             }, (item: SubjectItem) => `ns_${this.selectedYear}_${this.selectedMonth}_${item.id}`)
 
             if (this.items.length < this.total) {
@@ -255,8 +261,7 @@ struct NewSeasonPage {
         .width('100%')
         .height('100%')
         .clip(false)
-        .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4)
-        .contentEndOffset(this.session.bottomAvoidHeight + 28)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .onReachEnd(() => {

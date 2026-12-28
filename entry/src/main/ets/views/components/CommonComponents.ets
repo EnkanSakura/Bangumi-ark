@@ -28,7 +28,7 @@ export struct BgmNativeChipBar {
   @Param labels: string[] = [];
   @Param selectedIndex: number = 0;
   @Param inTitleBar: boolean = false;
-  @Param horizontalSpace: number = DesignTokens.SPACE_LG;
+  @Param horizontalSpace: number = -1;
   @Param verticalPadding: number = 6;
   @Event onSelectIndex: (index: number) => void = () => {};
 
@@ -83,9 +83,9 @@ export struct BgmNativeChipBar {
         itemStyle: this.itemStyle,
         multiple: false,
         chipGroupSpace: new ChipGroupV2Space({
-          itemSpace: 8,
-          startSpace: this.horizontalSpace,
-          endSpace: this.horizontalSpace
+          itemSpace: DesignTokens.SPACE_SM,
+          startSpace: this.horizontalSpace >= 0 ? this.horizontalSpace : DesignTokens.pageMargin(this.session.breakpoint),
+          endSpace: this.horizontalSpace >= 0 ? this.horizontalSpace : DesignTokens.pageMargin(this.session.breakpoint)
         }),
         chipGroupPadding: new ChipGroupV2Padding({
           top: this.verticalPadding,
@@ -562,6 +562,29 @@ export struct BgmLoadingView {
     .padding({ top: 48, bottom: 48 })
     .alignItems(HorizontalAlign.Center)
     .justifyContent(FlexAlign.Center)
+  }
+}
+
+@ComponentV2
+export struct BgmSectionLoading {
+  @Param message: string = '加载中…';
+  @Param minHeight: number = 64;
+  @Local session: AppSessionStore = AppSessionStore.getInstance();
+
+  build() {
+    Row({ space: DesignTokens.SPACE_SM }) {
+      LoadingProgress()
+        .width(20)
+        .height(20)
+        .color(this.session.accentColor())
+      Text(this.message)
+        .fontSize(12)
+        .fontColor($r('app.color.text_tertiary'))
+    }
+    .width('100%')
+    .constraintSize({ minHeight: this.minHeight })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
   }
 }
 

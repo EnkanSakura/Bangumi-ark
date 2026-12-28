@@ -9,7 +9,7 @@ import {
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { EpisodeDetailViewModel } from '../viewmodel/EpisodeDetailViewModel';
-import { BgmEmptyView, BgmErrorView, BgmLoadingView } from '../views/components/CommonComponents';
+import { BgmEmptyView, BgmErrorView, BgmSectionLoading } from '../views/components/CommonComponents';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 
 @Builder
@@ -167,72 +167,64 @@ struct EpisodeDetailPage {
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.vm.isLoading && this.vm.replies.length === 0 && this.vm.episode.desc.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '正在加载单集讨论楼层…' })
+        List({ space: 10, scroller: this.scroller }) {
+          ListItem() {
+            this.buildEpisodeHeaderCard()
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
-        } else if (this.vm.errorMessage.length > 0 && this.vm.replies.length === 0 && this.vm.episode.id === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.vm.errorMessage,
-              onRetry: () => {
-                this.vm.load(this.episodeId, this.epTitleHint);
-              }
-            })
+
+          ListItem() {
+            Row() {
+              Text('单集讨论吐槽')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+              Blank()
+              Text(`共 ${this.vm.replies.length} 条`)
+                .fontSize(12)
+                .fontColor(this.session.accentStrongColor())
+            }
+            .width('100%')
+            .padding({ top: 4, bottom: 2 })
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: 10, scroller: this.scroller }) {
-            ListItem() {
-              this.buildEpisodeHeaderCard()
-            }
 
+          if (this.vm.isLoading && this.vm.replies.length === 0) {
             ListItem() {
-              Row() {
-                Text('单集讨论吐槽')
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_primary'))
-                Blank()
-                Text(`共 ${this.vm.replies.length} 条`)
-                  .fontSize(12)
-                  .fontColor(this.session.accentStrongColor())
-              }
-              .width('100%')
-              .padding({ top: 4, bottom: 2 })
+              BgmSectionLoading({ message: '正在加载单集讨论楼层…', minHeight: 112 })
             }
-
-            if (this.vm.replies.length === 0) {
-              ListItem() {
-                BgmEmptyView({
-                  title: '本话暂无公开讨论',
-                  subtitle: '稍后再来看看大家的吐槽吧'
-                })
-              }
-            } else {
-              ForEach(this.vm.replies, (reply: TopicReplyItem) => {
-                ListItem() {
-                  this.buildReplyRow(reply)
+          } else if (this.vm.errorMessage.length > 0 && this.vm.replies.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.vm.errorMessage,
+                onRetry: () => {
+                  this.vm.load(this.episodeId, this.epTitleHint);
                 }
-              }, (reply: TopicReplyItem) => `ep_rep_${reply.postId}`)
+              })
             }
+          } else if (this.vm.replies.length === 0) {
+            ListItem() {
+              BgmEmptyView({
+                title: '本话暂无公开讨论',
+                subtitle: '稍后再来看看大家的吐槽吧'
+              })
+            }
+          } else {
+            ForEach(this.vm.replies, (reply: TopicReplyItem) => {
+              ListItem() {
+                this.buildReplyRow(reply)
+              }
+            }, (reply: TopicReplyItem) => `ep_rep_${reply.postId}`)
           }
-          .width('100%')
-          .height('100%')
-          .clip(false)
-          .cachedCount(3, true)
-          .constraintSize({ maxWidth: 860 })
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(8)
-          .contentEndOffset(this.session.bottomAvoidHeight + 24)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .cachedCount(3, true)
+        .constraintSize({ maxWidth: 860 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentStartOffset(8)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .height('100%')

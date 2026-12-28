@@ -1,7 +1,8 @@
 import {
   BottomBuilderShowType,
   HdsNavDestination,
-  HdsNavDestinationTitleMode
+  HdsNavDestinationTitleMode,
+  HideMode
 } from '@kit.UIDesignKit';
 import { FilterOption, RouteNames } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
@@ -77,46 +78,61 @@ struct SearchPage {
   }
 
   @Builder
-  private buildTitleBottomSearchBar() {
-    Column({ space: 6 }) {
-      Search({ value: this.vm.keyword, placeholder: '输入番剧、书籍、游戏名称…' })
-        .width('100%')
-        .height(40)
-        .searchButton('搜索', {
-          fontSize: 13,
-          fontColor: this.session.accentStrongColor()
-        })
-        .caretStyle({ color: this.session.accentColor() })
-        .cancelButton({ style: CancelButtonStyle.INPUT })
-        .margin({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-        .onChange((val: string) => {
-          this.vm.updateKeyword(val);
-        })
-        .onSubmit((val: string) => {
-          this.vm.updateKeyword(val);
-          this.vm.submitSearch(true);
-        })
-
-      BgmNativeChipBar({
-        labels: this.optionLabels(this.vm.typeOptions),
-        selectedIndex: this.selectedTypeIndex(),
-        inTitleBar: true,
-        verticalPadding: 2,
-        onSelectIndex: (idx: number) => {
-          if (idx >= 0 && idx < this.vm.typeOptions.length) {
-            this.vm.selectType(this.vm.typeOptions[idx].code);
+  private buildTypeFilterBar() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
+        BgmNativeChipBar({
+          labels: this.optionLabels(this.vm.typeOptions),
+          selectedIndex: this.selectedTypeIndex(),
+          inTitleBar: true,
+          verticalPadding: 6,
+          onSelectIndex: (idx: number) => {
+            if (idx >= 0 && idx < this.vm.typeOptions.length) {
+              this.vm.selectType(this.vm.typeOptions[idx].code);
+            }
           }
-        }
-      })
+        })
+      }
+      .width('100%')
+      .height(48)
+      .justifyContent(FlexAlign.Center)
     }
     .width('100%')
+    .height('100%')
+    .clip(true)
   }
 
   build() {
     HdsNavDestination() {
-      Column() {
+      List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+        ListItem() {
+          Column()
+            .width('100%')
+            .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
+        }
+
+        ListItem() {
+          Search({ value: this.vm.keyword, placeholder: '输入番剧、书籍、游戏名称…' })
+            .width('100%')
+            .height(40)
+            .searchButton('搜索', {
+              fontSize: 13,
+              fontColor: this.session.accentStrongColor()
+            })
+            .caretStyle({ color: this.session.accentColor() })
+            .cancelButton({ style: CancelButtonStyle.INPUT })
+            .onChange((val: string) => {
+              this.vm.updateKeyword(val);
+            })
+            .onSubmit((val: string) => {
+              this.vm.updateKeyword(val);
+              this.vm.submitSearch(true);
+            })
+        }
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+
         if (!this.vm.hasSearched) {
-          Scroll(this.scroller) {
+          ListItem() {
             Column({ space: 18 }) {
               Column({ space: 8 }) {
                 Text('排序方式')
@@ -195,25 +211,15 @@ struct SearchPage {
               .width('100%')
             }
             .width('100%')
-            .padding({
-              top: 10,
-              left: DesignTokens.SPACE_LG,
-              right: DesignTokens.SPACE_LG,
-              bottom: this.session.bottomAvoidHeight + 24
-            })
+            .padding({ top: 6 })
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
+          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
         } else if (this.vm.isSearching && this.vm.results.length === 0) {
-          Scroll(this.scroller) {
+          ListItem() {
             BgmLoadingView({ message: '正在检索 Bangumi 条目库…' })
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
         } else if (this.vm.errorMessage.length > 0 && this.vm.results.length === 0) {
-          Scroll(this.scroller) {
+          ListItem() {
             BgmErrorView({
               message: this.vm.errorMessage,
               onRetry: () => {
@@ -221,107 +227,98 @@ struct SearchPage {
               }
             })
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
         } else if (this.vm.results.length === 0) {
-          Scroll(this.scroller) {
+          ListItem() {
             BgmEmptyView({
               title: '未找到相关条目',
               subtitle: '可以尝试更短的关键词，或切换条目标签类型'
             })
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
         } else {
-          List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-            ListItem() {
-              Column({ space: 8 }) {
-                Row() {
-                  Text(`共找到 ${this.vm.totalCount} 条相关结果`)
-                    .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
-                }
-                .width('100%')
-
-                BgmNativeSegmentControl({
-                  labels: this.optionLabels(this.vm.sortOptions),
-                  selectedIndex: this.selectedSortIndex(),
-                  onSelectIndex: (idx: number) => {
-                    if (idx >= 0 && idx < this.vm.sortOptions.length) {
-                      this.vm.selectSort(this.vm.sortOptions[idx].key);
-                    }
-                  }
-                })
+          ListItem() {
+            Column({ space: 8 }) {
+              Row() {
+                Text(`共找到 ${this.vm.totalCount} 条相关结果`)
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
               }
               .width('100%')
-              .padding({ bottom: 4 })
-            }
 
-            ForEach(this.vm.results, (item: SubjectItem) => {
-              ListItem() {
-                SubjectRankRow({
-                  subject: item,
-                  cardIdPrefix: 'search',
-                  onTapSubject: (s: SubjectItem, cardId: string) => {
-                    this.openSubject(s, cardId);
-                  }
-                })
-              }
-            }, (item: SubjectItem) => `sr_${item.id}`)
-
-            if (this.vm.hasMore) {
-              ListItem() {
-                Column() {
-                  if (this.vm.isLoadingMore) {
-                    Row({ space: 8 }) {
-                      LoadingProgress()
-                        .width(20)
-                        .height(20)
-                        .color(this.session.accentColor())
-                      Text('加载更多结果…')
-                        .fontSize(12)
-                        .fontColor($r('app.color.text_tertiary'))
-                    }
-                    .padding({ top: 12, bottom: 16 })
-                  } else {
-                    Button('加载更多结果', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                      .height(38)
-                      .fontSize(13)
-                      .padding({ left: 22, right: 22 })
-                      .margin({ top: 8, bottom: 16 })
-                      .onClick(() => {
-                        this.vm.submitSearch(false);
-                      })
+              BgmNativeSegmentControl({
+                labels: this.optionLabels(this.vm.sortOptions),
+                selectedIndex: this.selectedSortIndex(),
+                onSelectIndex: (idx: number) => {
+                  if (idx >= 0 && idx < this.vm.sortOptions.length) {
+                    this.vm.selectSort(this.vm.sortOptions[idx].key);
                   }
                 }
-                .width('100%')
-                .alignItems(HorizontalAlign.Center)
+              })
+            }
+            .width('100%')
+            .padding({ bottom: 4 })
+          }
+          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+
+          ForEach(this.vm.results, (item: SubjectItem) => {
+            ListItem() {
+              SubjectRankRow({
+                subject: item,
+                cardIdPrefix: 'search',
+                onTapSubject: (s: SubjectItem, cardId: string) => {
+                  this.openSubject(s, cardId);
+                }
+              })
+            }
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+          }, (item: SubjectItem) => `sr_${item.id}`)
+
+          if (this.vm.hasMore) {
+            ListItem() {
+              Column() {
+                if (this.vm.isLoadingMore) {
+                  Row({ space: 8 }) {
+                    LoadingProgress()
+                      .width(20)
+                      .height(20)
+                      .color(this.session.accentColor())
+                    Text('加载更多结果…')
+                      .fontSize(12)
+                      .fontColor($r('app.color.text_tertiary'))
+                  }
+                  .padding({ top: 12, bottom: 16 })
+                } else {
+                  Button('加载更多结果', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                    .height(38)
+                    .fontSize(13)
+                    .padding({ left: 22, right: 22 })
+                    .margin({ top: 8, bottom: 16 })
+                    .onClick(() => {
+                      this.vm.submitSearch(false);
+                    })
+                }
               }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
             }
           }
-          .width('100%')
-          .height('100%')
-          .clip(false)
-          .cachedCount(3, true)
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(8)
-          .contentEndOffset(this.session.bottomAvoidHeight + 24)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-          .onReachEnd(() => {
-            this.vm.submitSearch(false);
-          })
         }
       }
       .width('100%')
       .height('100%')
-      .backgroundColor($r('app.color.bg_canvas'))
+      .clip(false)
+      .cachedCount(3, true)
+      .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      .onReachEnd(() => {
+        if (this.vm.hasSearched) {
+          this.vm.submitSearch(false);
+        }
+      })
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .titleBar({
-      enableComponentSafeArea: true,
+      enableComponentSafeArea: false,
       avoidLayoutSafeArea: true,
       style: ImmersiveHelper.buildTitleBarStyle(this.session.settings.materialStyle),
       content: {
@@ -329,11 +326,19 @@ struct SearchPage {
           mainTitle: '搜索'
         },
         bottomBuilder: {
-          builder: (): void => this.buildTitleBottomSearchBar(),
-          height: 86,
+          builder: (): void => this.buildTypeFilterBar(),
+          height: 48,
           showType: BottomBuilderShowType.DIRECTLY_SHOW
         }
       }
+    })
+    .dynamicHideTitleBar({
+      hideTitleArea: this.session.settings.autoHideBarsOnScroll,
+      hideBottomBuilder: this.session.settings.autoHideBarsOnScroll,
+      hideStatusBar: false,
+      mode: HideMode.SCROLL_UP,
+      hideOffset: 0,
+      hideRatio: 1.0
     })
     .bindToScrollable([this.scroller])
     .withTheme({ enableThemeColorMode: true })

@@ -41,6 +41,27 @@ export class PingResult {
 
 export class HttpClient {
   private static responseCacheCount: number = 0;
+  private static appVersion: string = ApiConstants.APP_VERSION;
+  private static globalUserAgent: string = ApiConstants.buildUserAgent(ApiConstants.APP_VERSION);
+
+  static getAppVersion(): string {
+    return HttpClient.appVersion;
+  }
+
+  static getUserAgent(): string {
+    return HttpClient.globalUserAgent;
+  }
+
+  static setUserAgentVersion(version: string): void {
+    const trimmed: string = version.trim();
+    HttpClient.appVersion = trimmed.length > 0 ? trimmed : ApiConstants.APP_VERSION;
+    HttpClient.globalUserAgent = ApiConstants.buildUserAgent(HttpClient.appVersion);
+  }
+
+  static applyUserAgent(headers: Record<string, string>): Record<string, string> {
+    headers['User-Agent'] = HttpClient.getUserAgent();
+    return headers;
+  }
 
   static getApiCacheCount(): number {
     return HttpClient.responseCacheCount;
@@ -51,10 +72,9 @@ export class HttpClient {
   }
 
   private static buildJsonHeaders(token: string, hasBody: boolean): Record<string, string> {
-    const headers: Record<string, string> = {
-      'User-Agent': ApiConstants.USER_AGENT,
+    const headers: Record<string, string> = HttpClient.applyUserAgent({
       'Accept': 'application/json'
-    };
+    });
     if (hasBody) {
       headers['Content-Type'] = 'application/json';
     }
@@ -201,10 +221,9 @@ export class HttpClient {
   static async getBinary(url: string): Promise<ArrayBuffer | null> {
     const client: http.HttpRequest = http.createHttp();
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': ApiConstants.USER_AGENT,
+      const headers: Record<string, string> = HttpClient.applyUserAgent({
         'Accept': 'image/*,*/*;q=0.8'
-      };
+      });
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,
         header: headers,
@@ -236,11 +255,10 @@ export class HttpClient {
   }
 
   static async getHtml(url: string, cookie: string = ''): Promise<HttpResult> {
-    const headers: Record<string, string> = {
-      'User-Agent': ApiConstants.USER_AGENT,
+    const headers: Record<string, string> = HttpClient.applyUserAgent({
       'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'zh-CN,zh;q=0.9'
-    };
+    });
     const trimmedCookie: string = cookie.trim();
     if (trimmedCookie.length > 0 && HttpClient.isBangumiWebUrl(url)) {
       headers['Cookie'] = trimmedCookie;
@@ -252,9 +270,7 @@ export class HttpClient {
     const client: http.HttpRequest = http.createHttp();
     const startMs: number = Date.now();
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': ApiConstants.USER_AGENT
-      };
+      const headers: Record<string, string> = HttpClient.applyUserAgent({});
       const res: http.HttpResponse = await client.request(url, {
         method: http.RequestMethod.HEAD,
         header: headers,

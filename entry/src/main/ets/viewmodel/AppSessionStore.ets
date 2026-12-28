@@ -364,4 +364,23 @@ export class AppSessionStore {
       this.bottomAvoidHeight = bottomVp;
     }
   }
+
+  openExternalUrl(url: string): boolean {
+    if (this.abilityContext === null || url.trim().length === 0) {
+      return false;
+    }
+    try {
+      this.abilityContext.startAbility({
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: url.trim()
+      }).catch(() => {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'openExternalUrl rejected');
+      });
+      return true;
+    } catch (e) {
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'openExternalUrl failed');
+      return false;
+    }
+  }
 }

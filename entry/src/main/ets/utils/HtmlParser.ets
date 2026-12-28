@@ -14,6 +14,7 @@ import {
   RakuenTopicItem,
   SubjectCommentItem,
   SubjectItem,
+  SubjectTopicItem,
   TimelineEventItem,
   TopicDetailData,
   TopicReplyItem,
@@ -408,7 +409,14 @@ export class HtmlParser {
         b.summary = HtmlParser.stripHtml(contentMatch[1]).replace(/\.\.\.\s*$/, '…');
       }
 
-      const authorMatch: RegExpMatchArray | null = chunk.match(/<div class="time">[\s\S]*?<a[^>]+href="\/user\/[^"]*"[^>]*>([\s\S]*?)<\/a>/);
+      const timeBlockMatch: RegExpMatchArray | null = chunk.match(/<div class="time">([\s\S]*?)<\/div>/);
+      const timeBlockText: string = timeBlockMatch !== null && timeBlockMatch.length > 1
+        ? HtmlParser.stripHtml(timeBlockMatch[1])
+        : '';
+
+      const authorMatch: RegExpMatchArray | null = timeBlockMatch !== null && timeBlockMatch.length > 1
+        ? timeBlockMatch[1].match(/<a[^>]+href="\/user\/[^"]*"[^>]*>([\s\S]*?)<\/a>/)
+        : null;
       if (authorMatch !== null && authorMatch.length > 1) {
         b.authorName = HtmlParser.stripHtml(authorMatch[1]);
       }
@@ -420,12 +428,12 @@ export class HtmlParser {
         b.subjectTitle = HtmlParser.stripHtml(subjMatch[2]);
       }
 
-      const replyMatch: RegExpMatchArray | null = chunk.match(/(\d+\s*回复)/);
+      const replyMatch: RegExpMatchArray | null = timeBlockText.match(/(\d+\s*回复)/);
       if (replyMatch !== null && replyMatch.length > 1) {
         b.replyText = replyMatch[1].trim();
       }
 
-      const timeMatch: RegExpMatchArray | null = chunk.match(/(\d{4}-\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?|\d+[^·<]{0,10}前)/);
+      const timeMatch: RegExpMatchArray | null = timeBlockText.match(/(\d{4}-\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?|\d+\s*(?:秒|分钟|小时|天|周|个月|月|年|s|m|h|d|w|mo|y)[^·<]{0,6}前)/i);
       if (timeMatch !== null && timeMatch.length > 1) {
         b.timeText = timeMatch[1].trim();
       }
@@ -896,6 +904,59 @@ export class HtmlParser {
       }
     }
     return g;
+  }
+
+  static parseSubjectBlogs(html: string, webBase: string = ApiConstants.WEB_BASE, maxItems: number = 15): ChannelBlogItem[] {
+    return HtmlParser.parseBlogList(html, webBase, maxItems);
+  }
+
+  static parseSubjectTopics(html: string, webBase: string = ApiConstants.WEB_BASE, maxItems: number = 20): SubjectTopicItem[] {
+    const items: SubjectTopicItem[] = [];
+    const boardIdx: number = html.indexOf('name="subject_board"');
+    const searchFrom: number = boardIdx >= 0 ? boardIdx : 0;
+    const tableIdx: number = html.indexOf('class="topic_list"', searchFrom);
+    if (tableIdx < 0) {
+      return items;
+    }
+    const tableEnd: number = html.indexOf('</table>', tableIdx);
+    const tableHtml: string = tableEnd > tableIdx
+      ? html.substring(tableIdx, tableEnd)
+      : html.substring(tableIdx, Math.min(html.length, tableIdx + 30000));
+    const trRegex: RegExp = /<tr[^>]*>([\s\S]*?)<\/tr>/g;
+    let m: RegExpExecArray | null = trRegex.exec(tableHtml);
+    while (m !== null && items.length < maxItems) {
+      const row: string = m[1];
+      const topicMatch: RegExpMatchArray | null = row.match(/<a[^>]+href="\/subject\/topic\/(\d+)"[^>]*class="l"[^>]*>([\s\S]*?)<\/a>/);
+      if (topicMatch !== null && topicMatch.length > 2) {
+        const item: SubjectTopicItem = new SubjectTopicItem();
+        item.topicId = topicMatch[1];
+        item.title = HtmlParser.stripHtml(topicMatch[2]);
+        item.webUrl = `${webBase}/rakuen/topic/subject/${item.topicId}`;
+
+        const userMatch: RegExpMatchArray | null = row.match(/<a[^>]+href="\/user\/[^"]*"[^>]*>([\s\S]*?)<\/a>/);
+        if (userMatch !== null && userMatch.length > 1) {
+          item.authorName = HtmlParser.stripHtml(userMatch[1]);
+        }
+
+        const repMatch: RegExpMatchArray | null = row.match(/(\d+)\s*repl(?:y|ies)|\+?(\d+)\s*回复/i);
+        if (repMatch !== null) {
+          const rawNum: string = repMatch[1] !== undefined ? repMatch[1] : (repMatch[2] ?? '0');
+          const parsedRep: number = Number.parseInt(rawNum, 10);
+          item.replyCount = Number.isNaN(parsedRep) ? 0 : parsedRep;
+        }
+
+        const timeMatch: RegExpMatchArray | null = row.match(/(\d{4}-\d{1,2}-\d{1,2})/);
+        if (timeMatch !== null && timeMatch.length > 1) {
+          item.timeText = timeMatch[1];
+        }
+
+        if (item.title.length > 0) {
+          items.push(item);
+        }
+      }
+      m = trRegex.exec(tableHtml);
+    }
+    return items;
   }
 
   static parseCatalogDetail(

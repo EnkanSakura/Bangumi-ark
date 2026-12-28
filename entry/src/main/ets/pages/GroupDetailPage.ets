@@ -14,7 +14,7 @@ import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 import {
   BgmEmptyView,
   BgmErrorView,
-  BgmLoadingView
+  BgmSectionLoading
 } from '../views/components/CommonComponents';
 
 @Builder
@@ -68,77 +68,78 @@ struct GroupDetailPage {
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.isLoading && this.detail.topics.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '加载小组介绍与热门话题…' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.detail.topics.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(this.groupSlug);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: 10, scroller: this.scroller }) {
-            ListItem() {
-              Column({ space: 10 }) {
-                Row({ space: 12 }) {
-                  BgmNetworkImage({
-                    imgUrl: this.detail.iconUrl.length > 0 ? this.detail.iconUrl : this.iconHint,
-                    imgWidth: 52,
-                    imgHeight: 52,
-                    imgRadius: 12,
-                    fallbackIcon: $r('sys.symbol.person_2'),
-                    fallbackIconSize: 22
-                  })
-                  Column({ space: 4 }) {
-                    Text(this.detail.name.length > 0 ? this.detail.name : this.nameHint)
-                      .fontSize(17)
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor($r('app.color.text_primary'))
-                    Text(this.detail.memberText.length > 0 ? this.detail.memberText : this.memberHint)
-                      .fontSize(12)
-                      .fontColor(this.session.accentStrongColor())
-                  }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-                }
-                if (this.detail.description.length > 0) {
-                  Text(this.detail.description)
-                    .fontSize(13)
-                    .fontColor($r('app.color.text_secondary'))
-                    .lineHeight(20)
-                }
-              }
+        List({ space: 10, scroller: this.scroller }) {
+          ListItem() {
+            Column()
               .width('100%')
-              .padding(14)
-              .backgroundColor($r('app.color.bg_surface'))
-              .borderRadius(DesignTokens.RADIUS_MD)
-              .alignItems(HorizontalAlign.Start)
-            }
+              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 4 - 10))
+          }
 
-            ListItem() {
-              Text(`小组话题 (${this.detail.topics.length})`)
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.text_secondary'))
-                .padding({ top: 4, bottom: 2 })
-            }
-
-            if (this.detail.topics.length === 0) {
-              ListItem() {
-                BgmEmptyView({ title: '暂无公开话题', subtitle: '下拉刷新重试' })
+          ListItem() {
+            Column({ space: 10 }) {
+              Row({ space: 12 }) {
+                BgmNetworkImage({
+                  imgUrl: this.detail.iconUrl.length > 0 ? this.detail.iconUrl : this.iconHint,
+                  imgWidth: 52,
+                  imgHeight: 52,
+                  imgRadius: 12,
+                  fallbackIcon: $r('sys.symbol.person_2'),
+                  fallbackIconSize: 22
+                })
+                Column({ space: 4 }) {
+                  Text(this.detail.name.length > 0 ? this.detail.name : this.nameHint)
+                    .fontSize(17)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('app.color.text_primary'))
+                  Text(this.detail.memberText.length > 0 ? this.detail.memberText : this.memberHint)
+                    .fontSize(12)
+                    .fontColor(this.session.accentStrongColor())
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
               }
-            } else {
+              if (this.detail.description.length > 0) {
+                Text(this.detail.description)
+                  .fontSize(13)
+                  .fontColor($r('app.color.text_secondary'))
+                  .lineHeight(20)
+              } else if (this.isLoading) {
+                BgmSectionLoading({ message: '加载小组介绍…', minHeight: 36 })
+              }
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor($r('app.color.bg_surface'))
+            .borderRadius(DesignTokens.RADIUS_MD)
+            .alignItems(HorizontalAlign.Start)
+          }
+
+          ListItem() {
+            Text(this.detail.topics.length > 0 ? `小组话题 (${this.detail.topics.length})` : '小组话题')
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_secondary'))
+              .padding({ top: 4, bottom: 2 })
+          }
+
+          if (this.isLoading && this.detail.topics.length === 0) {
+            ListItem() {
+              BgmSectionLoading({ message: '加载热门话题…', minHeight: 112 })
+            }
+          } else if (this.errorMessage.length > 0 && this.detail.topics.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.errorMessage,
+                onRetry: () => {
+                  this.loadData(this.groupSlug);
+                }
+              })
+            }
+          } else if (this.detail.topics.length === 0) {
+            ListItem() {
+              BgmEmptyView({ title: '暂无公开话题', subtitle: '下拉刷新重试' })
+            }
+          } else {
               ForEach(this.detail.topics, (t: GroupTopicSummary) => {
                 ListItem() {
                   Row({ space: 10 }) {
@@ -182,17 +183,16 @@ struct GroupDetailPage {
                   })
                 }
               }, (t: GroupTopicSummary) => `grpt_${t.topicId}`)
-            }
           }
-          .width('100%')
-          .height('100%')
-          .constraintSize({ maxWidth: 920 })
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .width('100%')
+        .height('100%')
+        .constraintSize({ maxWidth: 920 })
+        .clip(false)
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .height('100%')

@@ -113,34 +113,31 @@ struct YearbookPage {
           this.loadData(true);
         }
       }) {
-        if (this.isLoading && this.sections.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: `加载 Bangumi ${this.selectedYear} 年鉴…` })
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItem() {
+            Column()
+              .width('100%')
+              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
           }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.sections.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(false);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.sections.length === 0) {
-          Scroll(this.scroller) {
-            BgmEmptyView({ title: '暂无该年份年鉴数据', subtitle: '可切换其他年份查看' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+
+          if (this.isLoading && this.sections.length === 0) {
+            ListItem() {
+              BgmLoadingView({ message: `加载 Bangumi ${this.selectedYear} 年鉴…` })
+            }
+          } else if (this.errorMessage.length > 0 && this.sections.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.errorMessage,
+                onRetry: () => {
+                  this.loadData(false);
+                }
+              })
+            }
+          } else if (this.sections.length === 0) {
+            ListItem() {
+              BgmEmptyView({ title: '暂无该年份年鉴数据', subtitle: '可切换其他年份查看' })
+            }
+          } else {
             ForEach(this.sections, (sec: YearbookSection, sIdx: number) => {
               ListItem() {
                 Column({ space: 6 }) {
@@ -157,7 +154,7 @@ struct YearbookPage {
                     Blank()
                   }
                   .width('100%')
-                  .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 4, bottom: 2 })
+                  .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
                   .alignItems(VerticalAlign.Bottom)
 
                   List({ space: 10 }) {
@@ -204,8 +201,8 @@ struct YearbookPage {
                   .listDirection(Axis.Horizontal)
                   .scrollBar(BarState.Off)
                   .edgeEffect(EdgeEffect.Spring)
-                  .contentStartOffset(DesignTokens.SPACE_LG)
-                  .contentEndOffset(DesignTokens.SPACE_LG)
+                  .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
+                  .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
                   .width('100%')
                   .height(190)
                 }
@@ -214,14 +211,13 @@ struct YearbookPage {
               }
             }, (sec: YearbookSection, sIdx: number) => `ybs_${this.selectedYear}_${sIdx}_${sec.title}`)
           }
-          .width('100%')
-          .height('100%')
-          .clip(false)
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

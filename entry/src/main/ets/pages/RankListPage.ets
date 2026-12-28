@@ -114,6 +114,17 @@ struct RankListPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true);
+  }
+
+  @Builder
+  private buildTopSpacer() {
+    Column()
+      .width('100%')
+      .height(this.topBarHeight() + 4)
+  }
+
   @Builder
   private buildCategoryBar() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -144,84 +155,79 @@ struct RankListPage {
     HdsNavDestination() {
       BgmImmersiveRefresh({
         refreshing: this.isRefreshing,
-        topOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
+        topOffset: this.topBarHeight(),
         onRefresh: () => {
           this.isRefreshing = true;
           this.loadData(true, true);
         }
       }) {
-        if (this.isLoading && this.items.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '加载 Bangumi 高分排行榜…' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.items.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(true, false);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-            ForEach(this.items, (item: SubjectItem, idx: number) => {
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItemGroup({ header: this.buildTopSpacer(), space: this.session.settings.listSpace() }) {
+            if (this.isLoading && this.items.length === 0) {
               ListItem() {
-                SubjectRankRow({
-                  subject: item,
-                  displayOrder: idx + 1,
-                  cardIdPrefix: 'rankpg',
-                  onTapSubject: (s: SubjectItem, cardId: string) => {
-                    this.openSubject(s, cardId);
+                BgmLoadingView({ message: '加载 Bangumi 高分排行榜…' })
+              }
+            } else if (this.errorMessage.length > 0 && this.items.length === 0) {
+              ListItem() {
+                BgmErrorView({
+                  message: this.errorMessage,
+                  onRetry: () => {
+                    this.loadData(true, false);
                   }
                 })
               }
-            }, (item: SubjectItem) => `rpg_${this.selectedTypeCode}_${item.id}`)
-
-            if (this.items.length > 0) {
-              ListItem() {
-                Column() {
-                  if (this.isLoadingMore) {
-                    LoadingProgress()
-                      .width(22)
-                      .height(22)
-                      .color(this.session.accentColor())
-                      .margin({ top: 12, bottom: 16 })
-                  } else if (this.items.length < this.total) {
-                    Button('加载更多条目', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                      .height(36)
-                      .fontSize(13)
-                      .padding({ left: 20, right: 20 })
-                      .margin({ top: 10, bottom: 16 })
-                      .onClick(() => {
-                        this.loadData(false, false);
-                      })
-                  }
+            } else {
+              ForEach(this.items, (item: SubjectItem, idx: number) => {
+                ListItem() {
+                  SubjectRankRow({
+                    subject: item,
+                    displayOrder: idx + 1,
+                    cardIdPrefix: 'rankpg',
+                    onTapSubject: (s: SubjectItem, cardId: string) => {
+                      this.openSubject(s, cardId);
+                    }
+                  })
                 }
-                .width('100%')
-                .alignItems(HorizontalAlign.Center)
-              }
+              }, (item: SubjectItem) => `rpg_${this.selectedTypeCode}_${item.id}`)
             }
           }
-          .lanes(this.session.isWideScreen() ? 2 : 1, 12)
-          .clip(false)
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-          .onReachEnd(() => {
-            this.loadData(false, false);
-          })
-          .width('100%')
-          .height('100%')
+
+          if (this.items.length > 0 && (this.isLoadingMore || this.items.length < this.total)) {
+            ListItem() {
+              Column() {
+                if (this.isLoadingMore) {
+                  LoadingProgress()
+                    .width(22)
+                    .height(22)
+                    .color(this.session.accentColor())
+                    .margin({ top: 12, bottom: 16 })
+                } else {
+                  Button('加载更多条目', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                    .height(36)
+                    .fontSize(13)
+                    .padding({ left: 20, right: 20 })
+                    .margin({ top: 10, bottom: 16 })
+                    .onClick(() => {
+                      this.loadData(false, false);
+                    })
+                }
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+            }
+          }
         }
+        .lanes(this.items.length > 0 && this.session.isWideScreen() ? 2 : 1, 12)
+        .clip(false)
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+        .onReachEnd(() => {
+          this.loadData(false, false);
+        })
+        .width('100%')
+        .height('100%')
       }
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

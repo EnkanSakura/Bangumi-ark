@@ -159,8 +159,8 @@ export struct DiscoverTabView {
     .listDirection(Axis.Horizontal)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .contentStartOffset(DesignTokens.SPACE_LG)
-    .contentEndOffset(DesignTokens.SPACE_LG)
+    .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
+    .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
     .width('100%')
     .height(38)
   }
@@ -179,7 +179,7 @@ export struct DiscoverTabView {
         Blank()
       }
       .width('100%')
-      .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 0, bottom: 2 })
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 0, bottom: 2 })
       .alignItems(VerticalAlign.Bottom)
 
       if (this.vm.calendarDays.length > 0) {
@@ -196,7 +196,7 @@ export struct DiscoverTabView {
           }
         })
       } else {
-        List({ space: 10 }) {
+        List({ space: DesignTokens.SPACE_MD_SM }) {
           ForEach(this.vm.currentDaySubjects, (item: SubjectItem) => {
             ListItem() {
               SubjectPosterCard({
@@ -213,8 +213,8 @@ export struct DiscoverTabView {
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
         .cachedCount(6)
-        .contentStartOffset(DesignTokens.SPACE_LG)
-        .contentEndOffset(DesignTokens.SPACE_LG)
+        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
         .width('100%')
         .height(216)
       }
@@ -238,7 +238,7 @@ export struct DiscoverTabView {
           .fontColor($r('app.color.text_tertiary'))
       }
       .width('100%')
-      .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
 
       Grid() {
         ForEach(this.basicNavEntries, (entry: BasicNavEntry) => {
@@ -347,7 +347,7 @@ export struct DiscoverTabView {
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 4, bottom: 2 })
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
       .id(`ch_hdr_${sec.slug}`)
       .onClick(() => {
         this.onOpenChannel(sec.slug);
@@ -365,7 +365,7 @@ export struct DiscoverTabView {
         }
         .width('100%')
         .height(142)
-        .padding({ left: DesignTokens.SPACE_LG })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint) })
         .alignItems(VerticalAlign.Center)
       } else if (sec.errorMessage.length > 0 && sec.items.length === 0) {
         Row({ space: 10 }) {
@@ -384,9 +384,9 @@ export struct DiscoverTabView {
             })
         }
         .width('100%')
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 10, bottom: 10 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 10, bottom: 10 })
       } else {
-        List({ space: 10 }) {
+        List({ space: DesignTokens.SPACE_MD_SM }) {
           ForEach(this.visibleFeaturedItems(sec), (item: ChannelFeaturedItem) => {
             ListItem() {
               this.buildFeaturedCard(sec.slug, item)
@@ -397,8 +397,8 @@ export struct DiscoverTabView {
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
         .cachedCount(6)
-        .contentStartOffset(DesignTokens.SPACE_LG)
-        .contentEndOffset(DesignTokens.SPACE_LG)
+        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
         .width('100%')
         .height(202)
       }
@@ -443,7 +443,7 @@ export struct DiscoverTabView {
       .height('100%')
       .clip(false)
       .cachedCount(4, true)
-      .contentEndOffset(this.session.bottomAvoidHeight + 92)
+      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onDidScroll((scrollOffset: number) => {

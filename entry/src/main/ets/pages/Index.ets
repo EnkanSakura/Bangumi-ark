@@ -482,10 +482,11 @@ struct Index {
             .borderRadius(9)
             .objectFit(ImageFit.Cover)
           Column({ space: 1 }) {
-            Text('Bangumi')
-              .fontSize(16)
+            Text('BangumiArk')
+              .fontSize(15)
               .fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.text_primary'))
+              .maxLines(1)
             Text('番组计划')
               .fontSize(11)
               .fontColor(this.session.accentStrongColor())
@@ -630,7 +631,7 @@ struct Index {
     .animationDuration(200)
     .clip(false)
     .barFloatingStyle({
-      barBottomMargin: 12,
+      barBottomMargin: Math.max(DesignTokens.PAGE_MARGIN_BOTTOM, this.session.bottomAvoidHeight + DesignTokens.SPACE_SM),
       systemMaterialEffect: ImmersiveHelper.buildHdsMaterialEffect(this.session.settings.materialStyle)
     })
     .onChange((index: number) => {

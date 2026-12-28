@@ -6,6 +6,10 @@ import { PreferencesStore, PrefKeys } from '../utils/PreferencesStore';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { AppSettings } from './AppSettings';
 import {
+  AnitabiPointItem,
+  AnitabiPointRaw,
+  AnitabiSubjectData,
+  AnitabiSubjectRaw,
   BgmBatchEpisodeUpdatePayload,
   BgmCalendarDayRaw,
   BgmCharacterDetailRaw,
@@ -60,9 +64,11 @@ import {
   RatingBucket,
   RelatedSubjectItem,
   StaffItem,
+  SubjectBoardData,
   SubjectCommentItem,
   SubjectItem,
   SubjectTagItem,
+  SubjectTopicItem,
   TimelineEventItem,
   TopicDetailData,
   TopicReplyItem,
@@ -131,12 +137,12 @@ export class BangumiRepository {
     return HtmlParser.normalizeImageUrl(raw, settings.webBaseUrl());
   }
 
-  private static parseInfobox(rawList: BgmInfoboxEntryRaw[] | undefined | null): InfoboxRow[] {
+  private static parseInfobox(rawList: BgmInfoboxEntryRaw[] | undefined | null, maxRows: number = 18): InfoboxRow[] {
     const rows: InfoboxRow[] = [];
     if (rawList === undefined || rawList === null || !Array.isArray(rawList)) {
       return rows;
     }
-    for (let i: number = 0; i < rawList.length && rows.length < 18; i++) {
+    for (let i: number = 0; i < rawList.length && rows.length < maxRows; i++) {
       const entry: BgmInfoboxEntryRaw = rawList[i];
       const key: string = (entry.key ?? '').trim();
       if (key.length === 0 || entry.value === undefined || entry.value === null) {
@@ -226,6 +232,7 @@ export class BangumiRepository {
     item.onHoldCount = hasCol ? (raw.collection?.on_hold ?? 0) : 0;
     item.droppedCount = hasCol ? (raw.collection?.dropped ?? 0) : 0;
     item.ratingBuckets = BangumiRepository.buildRatingBuckets(hasRating ? raw.rating?.count : undefined, item.ratingTotal);
+    item.infobox = BangumiRepository.parseInfobox(raw.infobox, 200);
 
     if (raw.tags !== undefined && raw.tags !== null && Array.isArray(raw.tags)) {
       const list: SubjectTagItem[] = [];
@@ -826,6 +833,67 @@ export class BangumiRepository {
     }
     const items: SubjectCommentItem[] = HtmlParser.parseSubjectComments(res.body, webBase);
     return new RepoResponse<SubjectCommentItem[]>(true, items);
+  }
+
+  static async fetchSubjectBoard(subjectId: number): Promise<RepoResponse<SubjectBoardData>> {
+    const webBase: string = BangumiRepository.currentWebBase();
+    const url: string = `${webBase}/subject/${subjectId}`;
+    const res: HttpResult = await HttpClient.getHtml(url);
+    if (!res.ok) {
+      return new RepoResponse<SubjectBoardData>(false, new SubjectBoardData(), res.errorMessage);
+    }
+    const board: SubjectBoardData = new SubjectBoardData();
+    board.blogs = HtmlParser.parseSubjectBlogs(res.body, webBase, 15);
+    board.topics = HtmlParser.parseSubjectTopics(res.body, webBase, 20);
+    return new RepoResponse<SubjectBoardData>(true, board);
+  }
+
+  static async fetchAnitabiLandmarks(subjectId: number): Promise<RepoResponse<AnitabiSubjectData>> {
+    const out: AnitabiSubjectData = new AnitabiSubjectData();
+    out.subjectId = subjectId;
+    out.mapUrl = `https://www.anitabi.cn/map?bangumiId=${subjectId}`;
+    const url: string = `https://api.anitabi.cn/bangumi/${subjectId}/lite`;
+    const res: HttpResult = await HttpClient.getJson(url);
+    if (!res.ok) {
+      return new RepoResponse<AnitabiSubjectData>(false, out, res.errorMessage);
+    }
+    try {
+      const raw: AnitabiSubjectRaw = JSON.parse(res.body) as AnitabiSubjectRaw;
+      out.city = (raw.city ?? '').trim();
+      out.pointsLength = raw.pointsLength ?? 0;
+      out.imagesLength = raw.imagesLength ?? 0;
+      if (raw.litePoints !== undefined && Array.isArray(raw.litePoints)) {
+        const pts: AnitabiPointItem[] = [];
+        for (let i: number = 0; i < raw.litePoints.length && pts.length < 12; i++) {
+          const p: AnitabiPointRaw = raw.litePoints[i];
+          const item: AnitabiPointItem = new AnitabiPointItem();
+          item.id = (p.id ?? `pt_${i}`).trim();
+          item.cn = (p.cn ?? '').trim();
+          item.name = (p.name ?? '').trim();
+          item.imageUrl = (p.image ?? '').trim();
+          item.ep = p.ep ?? 0;
+          item.seconds = p.s ?? 0;
+          if (p.geo !== undefined && Array.isArray(p.geo) && p.geo.length >= 2) {
+            item.lat = p.geo[0] ?? 0;
+            item.lng = p.geo[1] ?? 0;
+          }
+          item.origin = (p.origin ?? '').trim();
+          item.originUrl = (p.originURL ?? '').trim().length > 0
+            ? (p.originURL ?? '').trim()
+            : out.mapUrl;
+          if (item.displayName().length > 0 || item.imageUrl.length > 0) {
+            pts.push(item);
+          }
+        }
+        out.points = pts;
+        if (out.pointsLength <= 0) {
+          out.pointsLength = pts.length;
+        }
+      }
+      return new RepoResponse<AnitabiSubjectData>(true, out);
+    } catch (e) {
+      return new RepoResponse<AnitabiSubjectData>(false, out, '解析取景地标数据失败');
+    }
   }
 
   static async fetchSubjectRelations(subjectId: number): Promise<RepoResponse<RelatedSubjectItem[]>> {

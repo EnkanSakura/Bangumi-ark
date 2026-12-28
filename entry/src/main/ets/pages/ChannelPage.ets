@@ -1,4 +1,3 @@
-import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { HdsNavDestination, HdsNavDestinationTitleMode, HideMode } from '@kit.UIDesignKit';
 import { ChannelMeta, RouteNames } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
@@ -23,7 +22,8 @@ import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 import {
   BgmEmptyView,
   BgmErrorView,
-  BgmLoadingView
+  BgmImmersiveRefresh,
+  BgmSectionLoading
 } from '../views/components/CommonComponents';
 
 @Builder
@@ -102,8 +102,8 @@ struct ChannelPage {
       Stack({ alignContent: Alignment.TopStart }) {
         BgmNetworkImage({
           imgUrl: item.coverUrl,
-          imgWidth: 112,
-          imgHeight: 150,
+          imgWidth: 106,
+          imgHeight: 142,
           imgRadius: DesignTokens.RADIUS_SM,
           fallbackIcon: $r('sys.symbol.picture'),
           fallbackIconSize: 22
@@ -124,17 +124,18 @@ struct ChannelPage {
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .lineHeight(16)
-        .width(112)
+        .width(106)
 
       if (item.followText.length > 0) {
         Text(item.followText)
           .fontSize(10)
           .fontColor($r('app.color.text_tertiary'))
           .maxLines(1)
-          .width(112)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width(106)
       }
     }
-    .width(112)
+    .width(106)
     .alignItems(HorizontalAlign.Start)
     .id(`chpage_rank_${this.vm.channelSlug}_${item.subjectId}`)
     .onClick(() => {
@@ -162,10 +163,12 @@ struct ChannelPage {
         Blank()
       }
       .width('100%')
-      .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 0, bottom: 2 })
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 0, bottom: 2 })
       .alignItems(VerticalAlign.Bottom)
 
-      if (this.vm.data.rank.length > 0) {
+      if (this.vm.isLoading && this.vm.data.rank.length === 0) {
+        BgmSectionLoading({ message: '加载注目榜…', minHeight: 140 })
+      } else if (this.vm.data.rank.length > 0) {
         List({ space: 10 }) {
           ForEach(this.vm.data.rank, (item: ChannelFeaturedItem, idx: number) => {
             ListItem() {
@@ -176,29 +179,29 @@ struct ChannelPage {
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
-        .contentStartOffset(DesignTokens.SPACE_LG)
-        .contentEndOffset(DesignTokens.SPACE_LG)
+        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
         .width('100%')
-        .height(210)
+        .height(202)
       } else {
         Text('暂无注目榜数据')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.SPACE_LG, bottom: 10 })
+          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 10 })
       }
     }
     .width('100%')
-    .padding({ top: 0, bottom: 10 })
-    .backgroundColor($r('app.color.bg_surface'))
+    .padding({ top: 0, bottom: 6 })
+    .backgroundColor(Color.Transparent)
   }
 
   @Builder
   private buildFriendsSection() {
-    Column({ space: 8 }) {
+    Column({ space: 6 }) {
       Row({ space: 8 }) {
         Column({ space: 2 }) {
           Text('好友最近关注')
-            .fontSize(17)
+            .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
           Text(this.vm.data.friendsFromFallback
@@ -221,9 +224,12 @@ struct ChannelPage {
         }
       }
       .width('100%')
-      .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 8 })
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .alignItems(VerticalAlign.Center)
 
-      if (this.vm.data.friends.length > 0) {
+      if (this.vm.isLoading && this.vm.data.friends.length === 0) {
+        BgmSectionLoading({ message: '加载好友动态…', minHeight: 112 })
+      } else if (this.vm.data.friends.length > 0) {
         List({ space: 10 }) {
           ForEach(this.vm.data.friends, (item: ChannelFriendActivityItem, idx: number) => {
             ListItem() {
@@ -262,8 +268,8 @@ struct ChannelPage {
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
-        .contentStartOffset(DesignTokens.SPACE_LG)
-        .contentEndOffset(DesignTokens.SPACE_LG)
+        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
         .width('100%')
         .height(152)
       } else {
@@ -281,13 +287,13 @@ struct ChannelPage {
             })
         }
         .width('100%')
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 8, bottom: 12 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 6, bottom: 8 })
         .alignItems(HorizontalAlign.Start)
       }
     }
     .width('100%')
-    .padding({ top: 4, bottom: 12 })
-    .backgroundColor($r('app.color.bg_surface'))
+    .padding({ top: 4, bottom: 6 })
+    .backgroundColor(Color.Transparent)
   }
 
   @Builder
@@ -346,7 +352,7 @@ struct ChannelPage {
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 10, bottom: 10 })
+    .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 10, bottom: 10 })
     .onClick(() => {
       if (blog.id.length > 0) {
         this.openBlogDetail(blog);
@@ -361,7 +367,7 @@ struct ChannelPage {
     Column({ space: 4 }) {
       Row() {
         Text('最新日志')
-          .fontSize(17)
+          .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
         Blank()
@@ -374,13 +380,16 @@ struct ChannelPage {
           })
       }
       .width('100%')
-      .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 10, bottom: 4 })
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .alignItems(VerticalAlign.Bottom)
 
-      if (this.vm.data.blogs.length === 0) {
+      if (this.vm.isLoading && this.vm.data.blogs.length === 0) {
+        BgmSectionLoading({ message: '加载最新日志…', minHeight: 96 })
+      } else if (this.vm.data.blogs.length === 0) {
         Text('暂无最新日志')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.SPACE_LG, bottom: 12 })
+          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 8 })
       } else {
         ForEach(this.vm.data.blogs.slice(0, 6), (blog: ChannelBlogItem, idx: number) => {
           Column() {
@@ -389,32 +398,41 @@ struct ChannelPage {
               Divider()
                 .strokeWidth(0.5)
                 .color($r('app.color.border_subtle'))
-                .margin({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+                .margin({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
             }
           }
         }, (blog: ChannelBlogItem) => `cb_${blog.id}`)
       }
     }
     .width('100%')
-    .padding({ bottom: 8 })
-    .backgroundColor($r('app.color.bg_surface'))
+    .padding({ top: 4, bottom: 6 })
+    .backgroundColor(Color.Transparent)
   }
 
   @Builder
   private buildDiscussSection() {
     Column({ space: 4 }) {
-      SubHeaderV2({
-        title: new SubHeaderV2Title({
-          primaryTitle: '最新帖子',
-          secondaryTitle: `${this.vm.channelTitle}条目讨论`
-        })
-      })
+      Row({ space: 8 }) {
+        Text('最新帖子')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        Text(`${this.vm.channelTitle}条目讨论`)
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+        Blank()
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .alignItems(VerticalAlign.Bottom)
 
-      if (this.vm.data.discuss.length === 0) {
+      if (this.vm.isLoading && this.vm.data.discuss.length === 0) {
+        BgmSectionLoading({ message: '加载最新帖子…', minHeight: 96 })
+      } else if (this.vm.data.discuss.length === 0) {
         Text('暂无最新帖子')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.SPACE_LG, bottom: 12 })
+          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 8 })
       } else {
         ForEach(this.vm.data.discuss.slice(0, 12), (item: ChannelDiscussItem, idx: number) => {
           Column() {
@@ -433,21 +451,28 @@ struct ChannelPage {
                       .fontColor($r('app.color.bgm_blue'))
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .constraintSize({ maxWidth: 180 })
+                      .constraintSize({ maxWidth: 140 })
                   }
                   if (item.userName.length > 0) {
-                    Text(`· ${item.userName}`)
+                    Text(item.subjectTitle.length > 0 ? `· ${item.userName}` : item.userName)
                       .fontSize(11)
                       .fontColor($r('app.color.text_tertiary'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1)
+                  } else {
+                    Blank()
                   }
-                  Blank()
                   if (item.timeText.length > 0) {
                     Text(item.timeText)
                       .fontSize(11)
                       .fontColor($r('app.color.text_tertiary'))
+                      .maxLines(1)
+                      .flexShrink(0)
                   }
                 }
                 .width('100%')
+                .clip(true)
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
@@ -461,7 +486,7 @@ struct ChannelPage {
                 .borderRadius(DesignTokens.RADIUS_PILL)
             }
             .width('100%')
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 10, bottom: 10 })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 10, bottom: 10 })
             .onClick(() => {
               this.openTopic(item);
             })
@@ -470,32 +495,41 @@ struct ChannelPage {
               Divider()
                 .strokeWidth(0.5)
                 .color($r('app.color.border_subtle'))
-                .margin({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+                .margin({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
             }
           }
         }, (item: ChannelDiscussItem) => `cd_${item.topicId}`)
       }
     }
     .width('100%')
-    .padding({ bottom: 8 })
-    .backgroundColor($r('app.color.bg_surface'))
+    .padding({ top: 4, bottom: 6 })
+    .backgroundColor(Color.Transparent)
   }
 
   @Builder
   private buildTagsSection() {
-    Column({ space: 10 }) {
-      SubHeaderV2({
-        title: new SubHeaderV2Title({
-          primaryTitle: '标签',
-          secondaryTitle: '点击按标签浏览条目'
-        })
-      })
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text('标签')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        Text('点击按标签浏览条目')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+        Blank()
+      }
+      .width('100%')
+      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .alignItems(VerticalAlign.Bottom)
 
-      if (this.vm.data.tags.length === 0) {
+      if (this.vm.isLoading && this.vm.data.tags.length === 0) {
+        BgmSectionLoading({ message: '加载标签…', minHeight: 72 })
+      } else if (this.vm.data.tags.length === 0) {
         Text('暂无热门标签')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.SPACE_LG, bottom: 12 })
+          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 8 })
       } else {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.vm.data.tags, (tag: ChannelTagItem) => {
@@ -503,7 +537,7 @@ struct ChannelPage {
               .height(32)
               .fontSize(12)
               .fontColor($r('app.color.text_primary'))
-              .backgroundColor($r('app.color.bg_surface_muted'))
+              .backgroundColor($r('app.color.bg_surface'))
               .padding({ left: 12, right: 12 })
               .margin({ right: 8, bottom: 8 })
               .onClick(() => {
@@ -512,97 +546,92 @@ struct ChannelPage {
           }, (tag: ChannelTagItem) => `ctag_${tag.name}`)
         }
         .width('100%')
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, bottom: 6 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), bottom: 6 })
       }
     }
     .width('100%')
-    .padding({ bottom: 12 })
-    .backgroundColor($r('app.color.bg_surface'))
+    .padding({ top: 4, bottom: 6 })
+    .backgroundColor(Color.Transparent)
   }
 
   build() {
     HdsNavDestination() {
-      Column() {
-        if (this.vm.isLoading && this.vm.data.rank.length === 0 && this.vm.data.blogs.length === 0) {
-          BgmLoadingView({ message: `正在加载${this.vm.channelTitle}频道…` })
-        } else if (this.vm.errorMessage.length > 0 && this.vm.data.rank.length === 0) {
-          BgmErrorView({
-            message: this.vm.errorMessage,
-            onRetry: () => {
-              this.vm.load(this.vm.channelSlug, true);
-            }
-          })
-        } else {
-          Refresh({ refreshing: this.vm.isRefreshing }) {
-            List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-              ListItem() {
-                Column()
-                  .width('100%')
-                  .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 4 - this.session.settings.listSpace()))
-              }
-
-              if (this.session.settings.showChannelRank) {
-                ListItem() {
-                  this.buildRankSection()
-                }
-              }
-
-              if (this.session.settings.showChannelFriends) {
-                ListItem() {
-                  this.buildFriendsSection()
-                }
-              }
-
-              if (this.session.settings.showChannelBlogs) {
-                ListItem() {
-                  this.buildBlogsSection()
-                }
-              }
-
-              if (this.session.settings.showChannelTopics) {
-                ListItem() {
-                  this.buildDiscussSection()
-                }
-              }
-
-              if (this.session.settings.showChannelTags) {
-                ListItem() {
-                  this.buildTagsSection()
-                }
-              }
-
-              if (!this.session.settings.showChannelRank &&
-                !this.session.settings.showChannelFriends &&
-                !this.session.settings.showChannelBlogs &&
-                !this.session.settings.showChannelTopics &&
-                !this.session.settings.showChannelTags) {
-                ListItem() {
-                  BgmEmptyView({
-                    title: '频道模块已全部隐藏',
-                    subtitle: '请前往「应用设置 → 发现与频道」开启需要展示的板块'
-                  })
-                }
-              }
-            }
-            .width('100%')
-            .height('100%')
-            .constraintSize({ maxWidth: 960 })
-            .clip(false)
-            .contentEndOffset(this.session.bottomAvoidHeight + 28)
-            .scrollBar(BarState.Off)
-            .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-          }
-          .onRefreshing(() => {
-            this.vm.refresh();
-          })
-          .width('100%')
-          .height('100%')
+      BgmImmersiveRefresh({
+        refreshing: this.vm.isRefreshing,
+        topOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false),
+        onRefresh: () => {
+          this.vm.refresh();
         }
+      }) {
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItem() {
+            Column()
+              .width('100%')
+              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 4 - this.session.settings.listSpace()))
+          }
+
+          if (this.vm.errorMessage.length > 0 && this.vm.data.rank.length === 0 && this.vm.data.blogs.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.vm.errorMessage,
+                onRetry: () => {
+                  this.vm.load(this.vm.channelSlug, true);
+                }
+              })
+            }
+          }
+
+          if (this.session.settings.showChannelRank) {
+            ListItem() {
+              this.buildRankSection()
+            }
+          }
+
+          if (this.session.settings.showChannelFriends) {
+            ListItem() {
+              this.buildFriendsSection()
+            }
+          }
+
+          if (this.session.settings.showChannelBlogs) {
+            ListItem() {
+              this.buildBlogsSection()
+            }
+          }
+
+          if (this.session.settings.showChannelTopics) {
+            ListItem() {
+              this.buildDiscussSection()
+            }
+          }
+
+          if (this.session.settings.showChannelTags) {
+            ListItem() {
+              this.buildTagsSection()
+            }
+          }
+
+          if (!this.session.settings.showChannelRank &&
+            !this.session.settings.showChannelFriends &&
+            !this.session.settings.showChannelBlogs &&
+            !this.session.settings.showChannelTopics &&
+            !this.session.settings.showChannelTags) {
+            ListItem() {
+              BgmEmptyView({
+                title: '频道模块已全部隐藏',
+                subtitle: '请前往「应用设置 → 发现与频道」开启需要展示的板块'
+              })
+            }
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .constraintSize({ maxWidth: 960 })
+        .clip(false)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
-      .width('100%')
-      .height('100%')
-      .alignItems(HorizontalAlign.Center)
-      .backgroundColor($r('app.color.bg_canvas'))
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .titleBar({

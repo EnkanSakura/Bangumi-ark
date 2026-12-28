@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { AppSettings, AppSettingsRaw, WebDavConfig } from '../model/AppSettings';
 import { PreferencesStore, PrefKeys } from './PreferencesStore';
 import { ApiConstants } from '../common/Constants';
+import { HttpClient } from './HttpClient';
 
 export interface BackupPayload {
   version?: number;
@@ -131,9 +132,7 @@ export class WebDavSyncService {
     const client: http.HttpRequest = http.createHttp();
     const startMs: number = Date.now();
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': ApiConstants.USER_AGENT
-      };
+      const headers: Record<string, string> = HttpClient.applyUserAgent({});
       if (cfg.username.length > 0) {
         headers['Authorization'] = WebDavSyncService.encodeBasicAuth(cfg.username, cfg.password);
       }
@@ -167,10 +166,9 @@ export class WebDavSyncService {
     }
     const client: http.HttpRequest = http.createHttp();
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': ApiConstants.USER_AGENT,
+      const headers: Record<string, string> = HttpClient.applyUserAgent({
         'Content-Type': 'application/json; charset=utf-8'
-      };
+      });
       if (cfg.username.length > 0) {
         headers['Authorization'] = WebDavSyncService.encodeBasicAuth(cfg.username, cfg.password);
       }
@@ -201,10 +199,9 @@ export class WebDavSyncService {
     }
     const client: http.HttpRequest = http.createHttp();
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': ApiConstants.USER_AGENT,
+      const headers: Record<string, string> = HttpClient.applyUserAgent({
         'Accept': 'application/json'
-      };
+      });
       if (cfg.username.length > 0) {
         headers['Authorization'] = WebDavSyncService.encodeBasicAuth(cfg.username, cfg.password);
       }

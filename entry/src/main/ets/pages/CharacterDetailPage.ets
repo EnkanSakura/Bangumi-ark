@@ -12,7 +12,7 @@ import {
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { CharacterDetailViewModel } from '../viewmodel/CharacterDetailViewModel';
-import { BgmErrorView, BgmLoadingView } from '../views/components/CommonComponents';
+import { BgmSectionLoading } from '../views/components/CommonComponents';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 
 @Builder
@@ -119,22 +119,30 @@ struct CharacterDetailPage {
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
-      Text(this.vm.detail.summary)
-        .fontSize(14)
-        .fontColor($r('app.color.text_secondary'))
-        .lineHeight(22)
-        .maxLines(this.vm.summaryExpanded ? 40 : 5)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Button(this.vm.summaryExpanded ? '收起简介' : '展开全部', {
-        type: ButtonType.Capsule,
-        buttonStyle: ButtonStyleMode.TEXTUAL
-      })
-        .height(28)
-        .fontSize(12)
-        .padding({ left: 0, right: 8 })
-        .onClick(() => {
-          this.vm.toggleSummary();
+      if (this.vm.isLoadingDetail && this.vm.detail.summary.length === 0) {
+        BgmSectionLoading({ message: '加载角色简介…', minHeight: 56 })
+      } else if (this.vm.detail.summary.length === 0) {
+        Text('暂无角色简介')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+      } else {
+        Text(this.vm.detail.summary)
+          .fontSize(14)
+          .fontColor($r('app.color.text_secondary'))
+          .lineHeight(22)
+          .maxLines(this.vm.summaryExpanded ? 40 : 5)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button(this.vm.summaryExpanded ? '收起简介' : '展开全部', {
+          type: ButtonType.Capsule,
+          buttonStyle: ButtonStyleMode.TEXTUAL
         })
+          .height(28)
+          .fontSize(12)
+          .padding({ left: 0, right: 8 })
+          .onClick(() => {
+            this.vm.toggleSummary();
+          })
+      }
     }
     .width('100%')
     .padding(16)
@@ -152,26 +160,35 @@ struct CharacterDetailPage {
         .fontColor($r('app.color.text_primary'))
         .width('100%')
 
-      ForEach(this.vm.detail.infobox, (row: InfoboxRow, idx: number) => {
-        Column({ space: 6 }) {
-          if (idx > 0) {
-            Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
-          }
-          Row({ space: 10 }) {
-            Text(row.key)
-              .fontSize(12)
-              .fontColor($r('app.color.text_tertiary'))
-              .width(78)
-            Text(row.value)
-              .fontSize(13)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
-              .lineHeight(19)
-          }
+      if (this.vm.isLoadingDetail && this.vm.detail.infobox.length === 0) {
+        BgmSectionLoading({ message: '加载角色档案…', minHeight: 56 })
+      } else if (this.vm.detail.infobox.length === 0) {
+        Text('暂无档案信息')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
           .width('100%')
-          .alignItems(VerticalAlign.Top)
-        }
-      }, (row: InfoboxRow, idx: number) => `cinfo_${idx}_${row.key}`)
+      } else {
+        ForEach(this.vm.detail.infobox, (row: InfoboxRow, idx: number) => {
+          Column({ space: 6 }) {
+            if (idx > 0) {
+              Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+            }
+            Row({ space: 10 }) {
+              Text(row.key)
+                .fontSize(12)
+                .fontColor($r('app.color.text_tertiary'))
+                .width(78)
+              Text(row.value)
+                .fontSize(13)
+                .fontColor($r('app.color.text_primary'))
+                .layoutWeight(1)
+                .lineHeight(19)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+          }
+        }, (row: InfoboxRow, idx: number) => `cinfo_${idx}_${row.key}`)
+      }
     }
     .width('100%')
     .padding(16)
@@ -188,42 +205,51 @@ struct CharacterDetailPage {
         .fontColor($r('app.color.text_primary'))
         .width('100%')
 
-      ForEach(this.vm.voiceActors, (va: CharacterVoiceActor) => {
-        Row({ space: 10 }) {
-          BgmNetworkImage({
-            imgUrl: va.avatarUrl,
-            imgWidth: 40,
-            imgHeight: 40,
-            imgRadius: 20,
-            fallbackIcon: $r('sys.symbol.person_fill'),
-            fallbackIconSize: 16
-          })
-          Column({ space: 2 }) {
-            Text(va.name)
-              .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-            Text(va.subjectTitle.length > 0 ? `${va.roleText} · ${va.subjectTitle}` : va.roleText)
-              .fontSize(12)
-              .fontColor($r('app.color.text_tertiary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
+      if (this.vm.isLoadingVoiceActors && this.vm.voiceActors.length === 0) {
+        BgmSectionLoading({ message: '加载配音演员…', minHeight: 56 })
+      } else if (this.vm.voiceActors.length === 0) {
+        Text('暂无配音演员信息')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+          .width('100%')
+      } else {
+        ForEach(this.vm.voiceActors, (va: CharacterVoiceActor) => {
+          Row({ space: 10 }) {
+            BgmNetworkImage({
+              imgUrl: va.avatarUrl,
+              imgWidth: 40,
+              imgHeight: 40,
+              imgRadius: 20,
+              fallbackIcon: $r('sys.symbol.person_fill'),
+              fallbackIconSize: 16
+            })
+            Column({ space: 2 }) {
+              Text(va.name)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+              Text(va.subjectTitle.length > 0 ? `${va.roleText} · ${va.subjectTitle}` : va.roleText)
+                .fontSize(12)
+                .fontColor($r('app.color.text_tertiary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
 
-          SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(14)
-            .fontColor([$r('app.color.text_tertiary')])
-        }
-        .width('100%')
-        .padding(10)
-        .backgroundColor($r('app.color.bg_surface_muted'))
-        .borderRadius(DesignTokens.RADIUS_SM)
-        .onClick(() => {
-          this.openPerson(va);
-        })
-      }, (va: CharacterVoiceActor) => `va_${va.personId}_${va.subjectId}`)
+            SymbolGlyph($r('sys.symbol.chevron_right'))
+              .fontSize(14)
+              .fontColor([$r('app.color.text_tertiary')])
+          }
+          .width('100%')
+          .padding(10)
+          .backgroundColor($r('app.color.bg_surface_muted'))
+          .borderRadius(DesignTokens.RADIUS_SM)
+          .onClick(() => {
+            this.openPerson(va);
+          })
+        }, (va: CharacterVoiceActor) => `va_${va.personId}_${va.subjectId}`)
+      }
     }
     .width('100%')
     .padding(16)
@@ -234,49 +260,58 @@ struct CharacterDetailPage {
   @Builder
   private buildWorksCard() {
     Column({ space: 10 }) {
-      Text(`出演作品 (${this.vm.subjects.length})`)
+      Text(this.vm.subjects.length > 0 ? `出演作品 (${this.vm.subjects.length})` : '出演作品')
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
 
-      List({ space: 10 }) {
-        ForEach(this.vm.subjects, (work: CharacterSubjectWork) => {
-          ListItem() {
-            Column({ space: 5 }) {
-              BgmNetworkImage({
-                imgUrl: work.coverUrl,
-                imgWidth: 88,
-                imgHeight: 122,
-                imgRadius: DesignTokens.RADIUS_SM,
-                fallbackIcon: $r('sys.symbol.picture'),
-                fallbackIconSize: 20
-              })
-              if (work.staffRole.length > 0) {
-                Text(work.staffRole)
-                  .fontSize(10)
-                  .fontColor(this.session.accentStrongColor())
-                  .maxLines(1)
+      if (this.vm.isLoadingSubjects && this.vm.subjects.length === 0) {
+        BgmSectionLoading({ message: '加载出演作品…', minHeight: 112 })
+      } else if (this.vm.subjects.length === 0) {
+        Text('暂无出演作品')
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+          .width('100%')
+      } else {
+        List({ space: 10 }) {
+          ForEach(this.vm.subjects, (work: CharacterSubjectWork) => {
+            ListItem() {
+              Column({ space: 5 }) {
+                BgmNetworkImage({
+                  imgUrl: work.coverUrl,
+                  imgWidth: 88,
+                  imgHeight: 122,
+                  imgRadius: DesignTokens.RADIUS_SM,
+                  fallbackIcon: $r('sys.symbol.picture'),
+                  fallbackIconSize: 20
+                })
+                if (work.staffRole.length > 0) {
+                  Text(work.staffRole)
+                    .fontSize(10)
+                    .fontColor(this.session.accentStrongColor())
+                    .maxLines(1)
+                }
+                Text(work.displayTitle(this.session.settings.titleLanguage))
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_primary'))
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width(88)
               }
-              Text(work.displayTitle(this.session.settings.titleLanguage))
-                .fontSize(12)
-                .fontColor($r('app.color.text_primary'))
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width(88)
+              .width(88)
+              .alignItems(HorizontalAlign.Start)
+              .onClick(() => {
+                this.openSubject(work);
+              })
             }
-            .width(88)
-            .alignItems(HorizontalAlign.Start)
-            .onClick(() => {
-              this.openSubject(work);
-            })
-          }
-        }, (work: CharacterSubjectWork) => `cw_${work.subjectId}`)
+          }, (work: CharacterSubjectWork) => `cw_${work.subjectId}`)
+        }
+        .listDirection(Axis.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .height(178)
       }
-      .listDirection(Axis.Horizontal)
-      .scrollBar(BarState.Off)
-      .width('100%')
-      .height(178)
     }
     .width('100%')
     .padding(16)
@@ -287,62 +322,33 @@ struct CharacterDetailPage {
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.vm.isLoading && this.vm.detail.summary.length === 0 && this.vm.subjects.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '正在加载角色档案…' })
+        List({ space: 12, scroller: this.scroller }) {
+          ListItem() {
+            this.buildHeroCard()
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
-        } else if (this.vm.errorMessage.length > 0 && this.vm.detail.id === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.vm.errorMessage,
-              onRetry: () => {
-                this.vm.load(this.characterId, this.nameHint, this.avatarHint);
-              }
-            })
+          ListItem() {
+            this.buildSummaryCard()
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: 12, scroller: this.scroller }) {
-            ListItem() {
-              this.buildHeroCard()
-            }
-            if (this.vm.detail.summary.length > 0) {
-              ListItem() {
-                this.buildSummaryCard()
-              }
-            }
-            if (this.vm.voiceActors.length > 0) {
-              ListItem() {
-                this.buildVoiceActorsCard()
-              }
-            }
-            if (this.vm.subjects.length > 0) {
-              ListItem() {
-                this.buildWorksCard()
-              }
-            }
-            if (this.vm.detail.infobox.length > 0) {
-              ListItem() {
-                this.buildInfoboxCard()
-              }
-            }
+          ListItem() {
+            this.buildVoiceActorsCard()
           }
-          .width('100%')
-          .height('100%')
-          .clip(false)
-          .cachedCount(3, true)
-          .constraintSize({ maxWidth: 860 })
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(8)
-          .contentEndOffset(this.session.bottomAvoidHeight + 24)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+          ListItem() {
+            this.buildWorksCard()
+          }
+          ListItem() {
+            this.buildInfoboxCard()
+          }
         }
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .cachedCount(3, true)
+        .constraintSize({ maxWidth: 860 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentStartOffset(8)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .height('100%')

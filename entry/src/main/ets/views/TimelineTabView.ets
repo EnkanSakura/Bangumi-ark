@@ -256,7 +256,7 @@ export struct TimelineTabView {
         ListItem() {
           this.buildProfileHeader()
         }
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
 
         if (this.session.isLoggedIn) {
           ListItem() {
@@ -310,7 +310,7 @@ export struct TimelineTabView {
               ListItem() {
                 this.buildCollectionRow(col)
               }
-              .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+              .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
             }, (col: UserCollectionItem) => `mc_${col.subjectId}_${col.collectionType}_${col.epStatus}`)
           }
         } else if (this.vm.localTrackedRecords.length > 0) {
@@ -327,7 +327,7 @@ export struct TimelineTabView {
             ListItem() {
               this.buildLocalArchiveRow(rec)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }, (rec: LocalTrackedRecord) => `loc_${rec.subjectId}_${rec.watchedEpIds.length}`)
         } else {
           ListItem() {
@@ -343,7 +343,7 @@ export struct TimelineTabView {
       .constraintSize({ maxWidth: 920 })
       .clip(false)
       .cachedCount(3, true)
-      .contentEndOffset(this.session.bottomAvoidHeight + 92)
+      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onDidScroll((scrollOffset: number) => {

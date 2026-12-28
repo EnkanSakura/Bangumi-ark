@@ -2,8 +2,17 @@ export class ApiConstants {
   static readonly API_BASE: string = 'https://api.bgm.tv';
   static readonly WEB_BASE: string = 'https://bgm.tv';
   static readonly TOKEN_PORTAL_URL: string = 'https://next.bgm.tv/demo/access-token';
-  static readonly USER_AGENT: string = 'Bangumi-HMOS/1.1.0 (HarmonyOS; https://github.com/bangumi)';
-  static readonly APP_VERSION: string = '1.1.0';
+  static readonly APP_VERSION: string = '0.1.0';
+  static readonly USER_AGENT_DEVELOPER: string = 'enkansakura';
+  static readonly USER_AGENT_APP: string = 'Bangumi-ark';
+  static readonly USER_AGENT_HOMEPAGE: string = 'https://github.com/EnkanSakura/Bangumi-ark';
+  static readonly USER_AGENT: string =
+    'enkansakura/Bangumi-ark/0.1.0 (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)';
+
+  static buildUserAgent(version: string = ApiConstants.APP_VERSION): string {
+    const normalized: string = version.trim().length > 0 ? version.trim() : ApiConstants.APP_VERSION;
+    return `${ApiConstants.USER_AGENT_DEVELOPER}/${ApiConstants.USER_AGENT_APP}/${normalized} (HarmonyOS) (${ApiConstants.USER_AGENT_HOMEPAGE})`;
+  }
   static readonly DEFAULT_PROXY_HOST: string = '127.0.0.1';
   static readonly DEFAULT_PROXY_PORT: number = 7890;
   static readonly CONNECT_TIMEOUT_MS: number = 15000;

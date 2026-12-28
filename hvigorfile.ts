@@ -16,7 +16,7 @@ hvigor.afterNodeEvaluate((node) => {
     const suffix = target.name === 'default' ? '' : `-${target.name}`;
     target.output = {
       ...target.output,
-      artifactName: `bangumi-hmos${suffix}-${versionName}`
+      artifactName: `bangumi-ark${suffix}-${versionName}`
     };
   }
   hapContext.setBuildProfileOpt(buildProfile);

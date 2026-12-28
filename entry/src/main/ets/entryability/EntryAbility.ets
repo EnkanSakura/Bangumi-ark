@@ -1,7 +1,8 @@
-import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, bundleManager, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { HttpClient } from '../utils/HttpClient';
 import { PreferencesStore } from '../utils/PreferencesStore';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
@@ -16,6 +17,17 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onCreate');
+    try {
+      const bundleInfo: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT
+      );
+      if (bundleInfo.versionName.length > 0) {
+        HttpClient.setUserAgentVersion(bundleInfo.versionName);
+      }
+    } catch (error) {
+      const err: BusinessError = error as BusinessError;
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'getBundleInfoForSelfSync failed: %{public}s', err.message ?? '');
+    }
     const session: AppSessionStore = AppSessionStore.getInstance();
     session.updateSystemColorMode(this.context.config.colorMode);
     try {

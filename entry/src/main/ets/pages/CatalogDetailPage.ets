@@ -15,7 +15,7 @@ import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 import {
   BgmEmptyView,
   BgmErrorView,
-  BgmLoadingView
+  BgmSectionLoading
 } from '../views/components/CommonComponents';
 
 @Builder
@@ -69,31 +69,23 @@ struct CatalogDetailPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false);
+  }
+
+  @Builder
+  private buildTopSpacer() {
+    Column()
+      .width('100%')
+      .height(this.topBarHeight() + 4)
+  }
+
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.isLoading && this.detail.subjects.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '加载目录条目清单…' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.detail.subjects.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(this.catalogId);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-            if (this.detail.description.length > 0 || this.detail.creatorName.length > 0) {
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItemGroup({ header: this.buildTopSpacer(), space: this.session.settings.listSpace() }) {
+            if (this.detail.description.length > 0 || this.detail.creatorName.length > 0 || (this.isLoading && this.detail.title.length === 0)) {
               ListItem() {
                 Column({ space: 8 }) {
                   if (this.detail.creatorName.length > 0) {
@@ -117,6 +109,8 @@ struct CatalogDetailPage {
                       .fontSize(13)
                       .fontColor($r('app.color.text_secondary'))
                       .lineHeight(20)
+                  } else if (this.isLoading) {
+                    BgmSectionLoading({ message: '加载目录简介…', minHeight: 40 })
                   }
                 }
                 .width('100%')
@@ -127,70 +121,83 @@ struct CatalogDetailPage {
               }
             }
 
-            if (this.detail.subjects.length === 0) {
+            if (this.isLoading && this.detail.subjects.length === 0) {
+              ListItem() {
+                BgmSectionLoading({ message: '加载目录条目清单…', minHeight: 120 })
+              }
+            } else if (this.errorMessage.length > 0 && this.detail.subjects.length === 0) {
+              ListItem() {
+                BgmErrorView({
+                  message: this.errorMessage,
+                  onRetry: () => {
+                    this.loadData(this.catalogId);
+                  }
+                })
+              }
+            } else if (this.detail.subjects.length === 0) {
               ListItem() {
                 BgmEmptyView({ title: '目录暂无公开条目', subtitle: '部分目录可能需要登录网页 Cookie 才能浏览' })
               }
             } else {
-              ForEach(this.detail.subjects, (item: SubjectItem) => {
-                ListItem() {
-                  Row({ space: 12 }) {
-                    BgmNetworkImage({
-                      imgUrl: item.coverUrl,
-                      imgWidth: 56,
-                      imgHeight: 78,
-                      imgRadius: DesignTokens.RADIUS_XS,
-                      fallbackIcon: $r('sys.symbol.picture'),
-                      fallbackIconSize: 18
-                    })
-                    Column({ space: 5 }) {
-                      Text(item.nameCn.length > 0 ? item.nameCn : item.name)
-                        .fontSize(this.session.settings.scaledFont(14))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor($r('app.color.text_primary'))
-                        .maxLines(2)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      if (item.name.length > 0 && item.nameCn.length > 0 && item.name !== item.nameCn) {
-                        Text(item.name)
-                          .fontSize(12)
-                          .fontColor($r('app.color.text_tertiary'))
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      }
-                      if (item.summary.length > 0) {
-                        Text(item.summary)
-                          .fontSize(12)
-                          .fontColor($r('app.color.text_secondary'))
+                ForEach(this.detail.subjects, (item: SubjectItem) => {
+                  ListItem() {
+                    Row({ space: 12 }) {
+                      BgmNetworkImage({
+                        imgUrl: item.coverUrl,
+                        imgWidth: 56,
+                        imgHeight: 78,
+                        imgRadius: DesignTokens.RADIUS_XS,
+                        fallbackIcon: $r('sys.symbol.picture'),
+                        fallbackIconSize: 18
+                      })
+                      Column({ space: 5 }) {
+                        Text(item.nameCn.length > 0 ? item.nameCn : item.name)
+                          .fontSize(this.session.settings.scaledFont(14))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.text_primary'))
                           .maxLines(2)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .lineHeight(17)
+                        if (item.name.length > 0 && item.nameCn.length > 0 && item.name !== item.nameCn) {
+                          Text(item.name)
+                            .fontSize(12)
+                            .fontColor($r('app.color.text_tertiary'))
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        }
+                        if (item.summary.length > 0) {
+                          Text(item.summary)
+                            .fontSize(12)
+                            .fontColor($r('app.color.text_secondary'))
+                            .maxLines(2)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .lineHeight(17)
+                        }
                       }
+                      .layoutWeight(1)
+                      .alignItems(HorizontalAlign.Start)
                     }
-                    .layoutWeight(1)
-                    .alignItems(HorizontalAlign.Start)
+                    .width('100%')
+                    .padding(this.session.settings.cardPadding())
+                    .backgroundColor($r('app.color.bg_surface'))
+                    .borderRadius(DesignTokens.RADIUS_MD)
+                    .id(`catd_${item.id}`)
+                    .onClick(() => {
+                      this.openSubject(item, `catd_${item.id}`);
+                    })
                   }
-                  .width('100%')
-                  .padding(this.session.settings.cardPadding())
-                  .backgroundColor($r('app.color.bg_surface'))
-                  .borderRadius(DesignTokens.RADIUS_MD)
-                  .id(`catd_${item.id}`)
-                  .onClick(() => {
-                    this.openSubject(item, `catd_${item.id}`);
-                  })
-                }
-              }, (item: SubjectItem) => `catd_${item.id}`)
+                }, (item: SubjectItem) => `catd_${item.id}`)
             }
           }
-          .lanes(this.session.isWideScreen() ? 2 : 1, 12)
-          .width('100%')
-          .height('100%')
-          .constraintSize({ maxWidth: 960 })
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .lanes(this.detail.subjects.length > 0 && this.session.isWideScreen() ? 2 : 1, 12)
+        .width('100%')
+        .height('100%')
+        .constraintSize({ maxWidth: 960 })
+        .clip(false)
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .height('100%')

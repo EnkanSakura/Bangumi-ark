@@ -4,7 +4,7 @@ import { TopicDetailRouteParam, TopicReplyItem } from '../model/BangumiModels';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { TopicDetailViewModel } from '../viewmodel/TopicDetailViewModel';
-import { BgmEmptyView, BgmErrorView, BgmLoadingView } from '../views/components/CommonComponents';
+import { BgmEmptyView, BgmErrorView, BgmSectionLoading } from '../views/components/CommonComponents';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 
 @Builder
@@ -51,7 +51,9 @@ struct TopicDetailPage {
       }
       .width('100%')
 
-      if (this.vm.detail.content.length > 0) {
+      if (this.vm.isLoading && this.vm.detail.content.length === 0) {
+        BgmSectionLoading({ message: '加载话题正文…', minHeight: 72 })
+      } else if (this.vm.detail.content.length > 0) {
         Text(this.vm.detail.content)
           .fontSize(this.session.settings.scaledFont(14))
           .fontColor($r('app.color.text_primary'))
@@ -120,78 +122,70 @@ struct TopicDetailPage {
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.vm.isLoading && this.vm.detail.content.length === 0 && this.vm.detail.replies.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '正在加载话题正文与楼层…' })
+        List({ space: 10, scroller: this.scroller }) {
+          ListItem() {
+            this.buildMainPostCard()
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
-        } else if (this.vm.errorMessage.length > 0 && this.vm.detail.replies.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.vm.errorMessage,
-              onRetry: () => {
-                this.vm.load(
-                  this.vm.detail.topicType,
-                  this.vm.detail.topicId,
-                  this.vm.detail.title,
-                  this.vm.detail.groupName,
-                  this.vm.detail.webUrl
-                );
-              }
-            })
+
+          ListItem() {
+            Row() {
+              Text('讨论回复')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+              Blank()
+              Text(`${this.vm.detail.replies.length} 楼`)
+                .fontSize(12)
+                .fontColor(this.session.accentStrongColor())
+            }
+            .width('100%')
+            .padding({ top: 6, bottom: 2 })
           }
-          .clip(false)
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: 10, scroller: this.scroller }) {
-            ListItem() {
-              this.buildMainPostCard()
-            }
 
+          if (this.vm.isLoading && this.vm.detail.replies.length === 0) {
             ListItem() {
-              Row() {
-                Text('讨论回复')
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_primary'))
-                Blank()
-                Text(`${this.vm.detail.replies.length} 楼`)
-                  .fontSize(12)
-                  .fontColor(this.session.accentStrongColor())
-              }
-              .width('100%')
-              .padding({ top: 6, bottom: 2 })
+              BgmSectionLoading({ message: '正在加载讨论楼层…', minHeight: 112 })
             }
-
-            if (this.vm.detail.replies.length === 0) {
-              ListItem() {
-                BgmEmptyView({
-                  title: '暂无回复或需登录查看',
-                  subtitle: '该讨论帖目前还没有公开楼层回复'
-                })
-              }
-            } else {
-              ForEach(this.vm.detail.replies, (reply: TopicReplyItem) => {
-                ListItem() {
-                  this.buildReplyRow(reply)
+          } else if (this.vm.errorMessage.length > 0 && this.vm.detail.replies.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.vm.errorMessage,
+                onRetry: () => {
+                  this.vm.load(
+                    this.vm.detail.topicType,
+                    this.vm.detail.topicId,
+                    this.vm.detail.title,
+                    this.vm.detail.groupName,
+                    this.vm.detail.webUrl
+                  );
                 }
-              }, (reply: TopicReplyItem) => `rep_${reply.postId}`)
+              })
             }
+          } else if (this.vm.detail.replies.length === 0) {
+            ListItem() {
+              BgmEmptyView({
+                title: '暂无回复或需登录查看',
+                subtitle: '该讨论帖目前还没有公开楼层回复'
+              })
+            }
+          } else {
+            ForEach(this.vm.detail.replies, (reply: TopicReplyItem) => {
+              ListItem() {
+                this.buildReplyRow(reply)
+              }
+            }, (reply: TopicReplyItem) => `rep_${reply.postId}`)
           }
-          .width('100%')
-          .height('100%')
-          .clip(false)
-          .cachedCount(3, true)
-          .constraintSize({ maxWidth: 860 })
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(8)
-          .contentEndOffset(this.session.bottomAvoidHeight + 24)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .cachedCount(3, true)
+        .constraintSize({ maxWidth: 860 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentStartOffset(8)
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .height('100%')

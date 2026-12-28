@@ -74,94 +74,97 @@ struct GroupListPage {
     return 2;
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false);
+  }
+
+  @Builder
+  private buildTopSpacer() {
+    Column()
+      .width('100%')
+      .height(this.topBarHeight() + 4)
+  }
+
   build() {
     HdsNavDestination() {
       BgmImmersiveRefresh({
         refreshing: this.isRefreshing,
-        topOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false),
+        topOffset: this.topBarHeight(),
         onRefresh: () => {
           this.isRefreshing = true;
           this.loadData(true);
         }
       }) {
-        if (this.isLoading && this.groups.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '加载 Bangumi 热门小组…' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.groups.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(false);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.groups.length === 0) {
-          Scroll(this.scroller) {
-            BgmEmptyView({ title: '暂无小组数据', subtitle: '下拉刷新重试' })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-            ForEach(this.groups, (g: GroupItem) => {
+        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+          ListItemGroup({ header: this.buildTopSpacer(), space: this.session.settings.listSpace() }) {
+            if (this.isLoading && this.groups.length === 0) {
               ListItem() {
-                Row({ space: 10 }) {
-                  BgmNetworkImage({
-                    imgUrl: g.iconUrl,
-                    imgWidth: 46,
-                    imgHeight: 46,
-                    imgRadius: 10,
-                    fallbackIcon: $r('sys.symbol.person_2'),
-                    fallbackIconSize: 20
-                  })
-
-                  Column({ space: 3 }) {
-                    Text(g.name)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.text_primary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    if (g.memberText.length > 0) {
-                      Text(g.memberText)
-                        .fontSize(11)
-                        .fontColor($r('app.color.text_tertiary'))
-                        .maxLines(1)
-                    }
+                BgmLoadingView({ message: '加载 Bangumi 热门小组…' })
+              }
+            } else if (this.errorMessage.length > 0 && this.groups.length === 0) {
+              ListItem() {
+                BgmErrorView({
+                  message: this.errorMessage,
+                  onRetry: () => {
+                    this.loadData(false);
                   }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-                }
-                .width('100%')
-                .padding(12)
-                .backgroundColor($r('app.color.bg_surface'))
-                .borderRadius(DesignTokens.RADIUS_MD)
-                .onClick(() => {
-                  this.openGroupDetail(g);
                 })
               }
-            }, (g: GroupItem) => `grp_${g.slug}`)
+            } else if (this.groups.length === 0) {
+              ListItem() {
+                BgmEmptyView({ title: '暂无小组数据', subtitle: '下拉刷新重试' })
+              }
+            } else {
+              ForEach(this.groups, (g: GroupItem) => {
+                ListItem() {
+                  Row({ space: 10 }) {
+                    BgmNetworkImage({
+                      imgUrl: g.iconUrl,
+                      imgWidth: 46,
+                      imgHeight: 46,
+                      imgRadius: 10,
+                      fallbackIcon: $r('sys.symbol.person_2'),
+                      fallbackIconSize: 20
+                    })
+
+                    Column({ space: 3 }) {
+                      Text(g.name)
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.text_primary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (g.memberText.length > 0) {
+                        Text(g.memberText)
+                          .fontSize(11)
+                          .fontColor($r('app.color.text_tertiary'))
+                          .maxLines(1)
+                      }
+                    }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+                  }
+                  .width('100%')
+                  .padding(12)
+                  .backgroundColor($r('app.color.bg_surface'))
+                  .borderRadius(DesignTokens.RADIUS_MD)
+                  .onClick(() => {
+                    this.openGroupDetail(g);
+                  })
+                }
+              }, (g: GroupItem) => `grp_${g.slug}`)
+            }
           }
-          .lanes(this.gridColumns(), 10)
-          .width('100%')
-          .height('100%')
-          .constraintSize({ maxWidth: 1040 })
-          .clip(false)
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         }
+        .lanes(this.groups.length > 0 ? this.gridColumns() : 1, 10)
+        .width('100%')
+        .height('100%')
+        .constraintSize({ maxWidth: 1040 })
+        .clip(false)
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

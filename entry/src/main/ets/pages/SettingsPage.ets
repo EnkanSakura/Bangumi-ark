@@ -2222,11 +2222,11 @@ struct SettingsPage {
 
       Column({ space: 4 }) {
         Row({ space: 8 }) {
-          Text('Bangumi 番组计划')
+          Text('BangumiArk')
             .fontSize(16)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-          Text(`v${ApiConstants.APP_VERSION}`)
+          Text(`v${HttpClient.getAppVersion()}`)
             .fontSize(11)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.session.accentStrongColor())
@@ -2290,7 +2290,7 @@ struct SettingsPage {
               this.searchKeyword = val;
             })
         }
-        .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG, top: 4, bottom: 4 })
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 4 })
 
         // Appearance Group
         if (this.showAppearanceGroup()) {
@@ -2327,7 +2327,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
 
@@ -2349,7 +2349,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
 
@@ -2371,7 +2371,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
 
@@ -2439,7 +2439,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
 
@@ -2477,7 +2477,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
 
@@ -2524,7 +2524,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
 
@@ -2534,7 +2534,7 @@ struct SettingsPage {
             ListItem() {
               this.buildAboutCard()
             }
-            .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
+            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
           }
         }
       }
@@ -2544,7 +2544,7 @@ struct SettingsPage {
       .cachedCount(3, true)
       .constraintSize({ maxWidth: 860 })
       .contentStartOffset(4)
-      .contentEndOffset(this.session.bottomAvoidHeight + 28)
+      .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .backgroundColor($r('app.color.bg_canvas'))

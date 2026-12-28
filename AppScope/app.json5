@@ -1,9 +1,9 @@
 {
   "app": {
-    "bundleName": "top.myon.bgmhm",
+    "bundleName": "top.myon.BangumiArk",
     "vendor": "bangumi",
-    "versionCode": 1000000,
-    "versionName": "1.0.0",
+    "versionCode": 100000,
+    "versionName": "0.1.0",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

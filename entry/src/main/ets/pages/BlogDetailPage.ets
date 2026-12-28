@@ -13,7 +13,7 @@ import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 import {
   BgmErrorView,
-  BgmLoadingView
+  BgmSectionLoading
 } from '../views/components/CommonComponents';
 
 @Builder
@@ -117,114 +117,114 @@ struct BlogDetailPage {
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.isLoading && this.detail.content.length === 0) {
-          Scroll(this.scroller) {
-            BgmLoadingView({ message: '加载日志正文…' })
+        List({ space: 10, scroller: this.scroller }) {
+          ListItem() {
+            Column()
+              .width('100%')
+              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 4 - 10))
           }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else if (this.errorMessage.length > 0 && this.detail.content.length === 0) {
-          Scroll(this.scroller) {
-            BgmErrorView({
-              message: this.errorMessage,
-              onRetry: () => {
-                this.loadData(this.blogId);
-              }
-            })
-          }
-          .padding({ top: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 8 })
-          .width('100%')
-          .height('100%')
-        } else {
-          List({ space: 10, scroller: this.scroller }) {
-            ListItem() {
-              Column({ space: 12 }) {
-                Text(this.detail.title.length > 0 ? this.detail.title : this.titleHint)
-                  .fontSize(19)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_primary'))
-                  .lineHeight(26)
 
-                Row({ space: 10 }) {
-                  BgmNetworkImage({
-                    imgUrl: this.detail.authorAvatar,
-                    imgWidth: 32,
-                    imgHeight: 32,
-                    imgRadius: 16,
-                    fallbackIcon: $r('sys.symbol.person_fill'),
-                    fallbackIconSize: 16
-                  })
-                  Column({ space: 2 }) {
-                    Text(this.detail.authorName.length > 0 ? this.detail.authorName : this.authorHint)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.session.accentStrongColor())
-                    if (this.detail.createdAt.length > 0) {
-                      Text(this.detail.createdAt)
-                        .fontSize(11)
-                        .fontColor($r('app.color.text_tertiary'))
-                    }
+          ListItem() {
+            Column({ space: 12 }) {
+              Text(this.detail.title.length > 0 ? this.detail.title : this.titleHint)
+                .fontSize(19)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+                .lineHeight(26)
+
+              Row({ space: 10 }) {
+                BgmNetworkImage({
+                  imgUrl: this.detail.authorAvatar,
+                  imgWidth: 32,
+                  imgHeight: 32,
+                  imgRadius: 16,
+                  fallbackIcon: $r('sys.symbol.person_fill'),
+                  fallbackIconSize: 16
+                })
+                Column({ space: 2 }) {
+                  Text(this.detail.authorName.length > 0 ? this.detail.authorName : this.authorHint)
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.session.accentStrongColor())
+                  if (this.detail.createdAt.length > 0) {
+                    Text(this.detail.createdAt)
+                      .fontSize(11)
+                      .fontColor($r('app.color.text_tertiary'))
                   }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
                 }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+              }
 
-                if (this.detail.subjectId > 0 || this.subjectIdHint > 0) {
-                  Button(`关联条目：${this.detail.subjectTitle.length > 0 ? this.detail.subjectTitle : this.subjectTitleHint}`, {
-                    type: ButtonType.Capsule,
-                    buttonStyle: ButtonStyleMode.NORMAL
+              if (this.detail.subjectId > 0 || this.subjectIdHint > 0) {
+                Button(`关联条目：${this.detail.subjectTitle.length > 0 ? this.detail.subjectTitle : this.subjectTitleHint}`, {
+                  type: ButtonType.Capsule,
+                  buttonStyle: ButtonStyleMode.NORMAL
+                })
+                  .height(32)
+                  .fontSize(12)
+                  .fontColor($r('app.color.bgm_blue'))
+                  .backgroundColor($r('app.color.bgm_blue_soft'))
+                  .padding({ left: 12, right: 12 })
+                  .onClick(() => {
+                    this.openRelatedSubject();
                   })
-                    .height(32)
-                    .fontSize(12)
-                    .fontColor($r('app.color.bgm_blue'))
-                    .backgroundColor($r('app.color.bgm_blue_soft'))
-                    .padding({ left: 12, right: 12 })
-                    .onClick(() => {
-                      this.openRelatedSubject();
-                    })
-                }
+              }
 
-                Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+              Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
+              if (this.isLoading && this.detail.content.length === 0) {
+                BgmSectionLoading({ message: '加载日志正文…', minHeight: 120 })
+              } else if (this.errorMessage.length > 0 && this.detail.content.length === 0) {
+                BgmErrorView({
+                  message: this.errorMessage,
+                  onRetry: () => {
+                    this.loadData(this.blogId);
+                  }
+                })
+              } else {
                 Text(this.detail.content.length > 0 ? this.detail.content : '暂无正文内容')
                   .fontSize(this.session.settings.scaledFont(15))
                   .fontColor($r('app.color.text_primary'))
                   .lineHeight(25)
                   .copyOption(CopyOptions.InApp)
               }
-              .width('100%')
-              .padding(16)
-              .backgroundColor($r('app.color.bg_surface'))
-              .borderRadius(DesignTokens.RADIUS_MD)
-              .alignItems(HorizontalAlign.Start)
             }
-
-            if (this.detail.replies.length > 0) {
-              ListItem() {
-                Text(`全部回复 (${this.detail.replies.length})`)
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_secondary'))
-                  .padding({ top: 4, bottom: 2 })
-              }
-
-              ForEach(this.detail.replies, (reply: TopicReplyItem) => {
-                ListItem() {
-                  this.buildReplyRow(reply)
-                }
-              }, (reply: TopicReplyItem) => `brep_${reply.postId}`)
-            }
+            .width('100%')
+            .padding(16)
+            .backgroundColor($r('app.color.bg_surface'))
+            .borderRadius(DesignTokens.RADIUS_MD)
+            .alignItems(HorizontalAlign.Start)
           }
-          .width('100%')
-          .height('100%')
-          .constraintSize({ maxWidth: 880 })
-          .padding({ left: DesignTokens.SPACE_LG, right: DesignTokens.SPACE_LG })
-          .contentStartOffset(ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false) + 6)
-          .contentEndOffset(this.session.bottomAvoidHeight + 28)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+
+          if (this.isLoading && this.detail.replies.length === 0) {
+            ListItem() {
+              BgmSectionLoading({ message: '加载回复楼层…', minHeight: 64 })
+            }
+          } else if (this.detail.replies.length > 0) {
+            ListItem() {
+              Text(`全部回复 (${this.detail.replies.length})`)
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_secondary'))
+                .padding({ top: 4, bottom: 2 })
+            }
+
+            ForEach(this.detail.replies, (reply: TopicReplyItem) => {
+              ListItem() {
+                this.buildReplyRow(reply)
+              }
+            }, (reply: TopicReplyItem) => `brep_${reply.postId}`)
+          }
         }
+        .width('100%')
+        .height('100%')
+        .constraintSize({ maxWidth: 880 })
+        .clip(false)
+        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       }
       .width('100%')
       .height('100%')

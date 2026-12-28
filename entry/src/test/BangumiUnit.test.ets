@@ -1,28 +1,35 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { ApiConstants, CollectionTypeCode, SubjectTypeCode } from '../main/ets/common/Constants';
+import { DesignTokens } from '../main/ets/common/DesignTokens';
 import { ThemePalette } from '../main/ets/common/ThemePalette';
 import { AppSettings, WebDavConfig } from '../main/ets/model/AppSettings';
 import {
+  AnitabiPointItem,
   BlogDetailData,
   CatalogDetailData,
   CatalogItem,
+  ChannelBlogItem,
   ChannelPageData,
   EpisodeItem,
   GroupDetailData,
   GroupItem,
   RakuenTopicItem,
+  RatingBucket,
   SubjectCommentItem,
   SubjectItem,
+  SubjectTopicItem,
   TimelineEventItem,
   TopicDetailData,
   TopicReplyItem,
   YearbookSection
 } from '../main/ets/model/BangumiModels';
 import { HtmlParser } from '../main/ets/utils/HtmlParser';
+import { HttpClient } from '../main/ets/utils/HttpClient';
 import { ImmersiveHelper, ScrollHideDetector } from '../main/ets/utils/ImmersiveHelper';
 import { ResponseCacheStore } from '../main/ets/utils/ResponseCacheStore';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../main/ets/utils/LongTakeTransition';
 import { BackupCodec, BackupPayload } from '../main/ets/utils/WebDavSyncService';
+import { SubjectDetailViewModel } from '../main/ets/viewmodel/SubjectDetailViewModel';
 
 export default function bangumiUnitTest() {
   describe('BangumiSettingsAndBackupSuite', () => {
@@ -33,6 +40,36 @@ export default function bangumiUnitTest() {
       expect(settings.proxyPort).assertEqual(7890);
       expect(settings.siteDomain).assertEqual('bgm.tv');
       expect(settings.webBaseUrl()).assertEqual('https://bgm.tv');
+    });
+
+    it('globalUserAgentMatchesBangumiSpecAndVersion', 0, () => {
+      const expectedDefault: string =
+        'enkansakura/Bangumi-ark/0.1.0 (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)';
+      expect(ApiConstants.APP_VERSION).assertEqual('0.1.0');
+      expect(ApiConstants.USER_AGENT).assertEqual(expectedDefault);
+      expect(ApiConstants.buildUserAgent('0.2.0')).assertEqual(
+        'enkansakura/Bangumi-ark/0.2.0 (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)'
+      );
+      expect(ApiConstants.buildUserAgent('   ')).assertEqual(expectedDefault);
+      expect(HttpClient.getAppVersion()).assertEqual('0.1.0');
+      expect(HttpClient.getUserAgent()).assertEqual(expectedDefault);
+
+      const headers: Record<string, string> = HttpClient.applyUserAgent({
+        'Accept': 'application/json'
+      });
+      expect(headers['User-Agent']).assertEqual(expectedDefault);
+      expect(headers['Accept']).assertEqual('application/json');
+
+      HttpClient.setUserAgentVersion('0.1.1');
+      expect(HttpClient.getAppVersion()).assertEqual('0.1.1');
+      expect(HttpClient.getUserAgent()).assertEqual(
+        'enkansakura/Bangumi-ark/0.1.1 (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)'
+      );
+      const updatedHeaders: Record<string, string> = HttpClient.applyUserAgent({});
+      expect(updatedHeaders['User-Agent']).assertEqual(HttpClient.getUserAgent());
+
+      HttpClient.setUserAgentVersion(ApiConstants.APP_VERSION);
+      expect(HttpClient.getUserAgent()).assertEqual(expectedDefault);
     });
 
     it('settingsJsonRoundtripPreservesPreferences', 0, () => {
@@ -377,6 +414,57 @@ export default function bangumiUnitTest() {
         lastHidden = h;
       });
       expect(lastHidden).assertFalse();
+    });
+
+    it('spacingTokensAndSubjectBoardAnitabiParsersWork', 0, () => {
+      expect(DesignTokens.pageMargin('sm')).assertEqual(16);
+      expect(DesignTokens.pageMargin('md')).assertEqual(24);
+      expect(DesignTokens.pageMargin('lg')).assertEqual(32);
+      const defSettings: AppSettings = new AppSettings();
+      expect(defSettings.listSpace()).assertEqual(12);
+      expect(defSettings.cardPadding()).assertEqual(16);
+
+      const boardHtml: string =
+        '<div id="entry_list" class="entry-list"><div class="item clearit">' +
+        '<p class="cover"><img src="//lain.bgm.tv/pic/user/l/icon.jpg" /></p>' +
+        '<h2 class="title"><a href="/blog/384126" class="l">万字解析</a></h2>' +
+        '<div class="content"><a href="/blog/384126">前言正文</a></div>' +
+        '<div class="time"><a href="/user/999290" class="l">贤者</a> · 2026-12-10 00:21 · 2 回复</div></div></div>' +
+        '<a name="subject_board"></a><table class="topic_list"><tbody>' +
+        '<tr class="odd"><td class="subject"><a href="/subject/topic/29079" class="l">讨论标题</a></td>' +
+        '<td><a href="/user/759949">二次元大王</a></td>' +
+        '<td align="right"><small class="grey">284 replies</small></td>' +
+        '<td align="right"><small class="grey">2024-3-25</small></td></tr></tbody></table>';
+      const blogs: ChannelBlogItem[] = HtmlParser.parseSubjectBlogs(boardHtml);
+      expect(blogs.length).assertEqual(1);
+      expect(blogs[0].id).assertEqual('384126');
+      expect(blogs[0].authorName).assertEqual('贤者');
+      expect(blogs[0].timeText).assertEqual('2026-12-10 00:21');
+      expect(blogs[0].replyText).assertEqual('2 回复');
+
+      const topics: SubjectTopicItem[] = HtmlParser.parseSubjectTopics(boardHtml);
+      expect(topics.length).assertEqual(1);
+      expect(topics[0].topicId).assertEqual('29079');
+      expect(topics[0].authorName).assertEqual('二次元大王');
+      expect(topics[0].replyCount).assertEqual(284);
+      expect(topics[0].timeText).assertEqual('2024-3-25');
+
+      const pt: AnitabiPointItem = new AnitabiPointItem();
+      pt.name = '蒼月草花海';
+      pt.cn = '苍月草花海';
+      pt.ep = 2;
+      pt.seconds = 125;
+      expect(pt.displayName()).assertEqual('苍月草花海');
+      expect(pt.epLabel()).assertEqual('EP.2 · 2:05');
+
+      const std: number = SubjectDetailViewModel.computeStdDev([
+        new RatingBucket(10, 5, 1),
+        new RatingBucket(8, 5, 1)
+      ]);
+      expect(Math.abs(std - 1.0) < 0.001).assertTrue();
+      expect(SubjectDetailViewModel.controversyLabel(std)).assertEqual('共识极高');
+      expect(SubjectDetailViewModel.controversyLabel(1.30)).assertEqual('口碑稳定');
+      expect(SubjectDetailViewModel.controversyLabel(1.90)).assertEqual('争议较大');
     });
   });
 }
