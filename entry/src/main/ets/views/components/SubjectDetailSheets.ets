@@ -5,6 +5,9 @@ import {
   TopicReplyItem
 } from '../../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../../model/BangumiRepository';
+import { ImmersiveHelper } from '../../utils/ImmersiveHelper';
+import { ResponseCacheStore } from '../../utils/ResponseCacheStore';
+import { TimeFormatHelper } from '../../utils/TimeFormatHelper';
 import { AppSessionStore } from '../../viewmodel/AppSessionStore';
 import { BgmNetworkImage } from './BgmNetworkImage';
 import {
@@ -44,10 +47,20 @@ export struct SubjectBlogSheetContent {
   private async loadBlog(id: string): Promise<void> {
     this.loadSeq = this.loadSeq + 1;
     const seq: number = this.loadSeq;
-    const cached: BlogDetailData | null = BangumiRepository.loadCachedJson<BlogDetailData>(`blog_detail_${id}`);
-    if (cached !== null && ((cached.content ?? '').length > 0 || (cached.title ?? '').length > 0)) {
+    const cacheKey: string = `blog_detail_${id}`;
+    const cached: BlogDetailData | null = BangumiRepository.loadCachedJson<BlogDetailData>(cacheKey);
+    const hasCache: boolean = cached !== null && ((cached.content ?? '').length > 0 || (cached.title ?? '').length > 0);
+    if (hasCache && cached !== null) {
       this.detail = cached;
       this.isLoading = false;
+      if (ImmersiveHelper.shouldSkipBackgroundRefresh(
+        true,
+        this.session.settings.wifiOnlySilentRefresh,
+        this.session.settings.cacheFreshMinutes,
+        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+      )) {
+        return;
+      }
     } else {
       const placeholder: BlogDetailData = new BlogDetailData();
       placeholder.id = id;
@@ -99,7 +112,7 @@ export struct SubjectBlogSheetContent {
               .flexShrink(0)
           }
           if (reply.timeText.length > 0) {
-            Text(reply.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(reply.timeText, this.session.settings.timeDisplayMode))
               .fontSize(10)
               .fontColor($r('app.color.text_tertiary'))
               .flexShrink(0)
@@ -108,9 +121,9 @@ export struct SubjectBlogSheetContent {
         .width('100%')
 
         Text(reply.content)
-          .fontSize(this.session.settings.scaledFont(13))
+          .fontSize(this.session.settings.scaledReaderFont(13))
           .fontColor($r('app.color.text_primary'))
-          .lineHeight(20)
+          .lineHeight(Math.round(this.session.settings.scaledReaderFont(13) * 1.55))
           .copyOption(CopyOptions.InApp)
       }
       .layoutWeight(1)
@@ -151,7 +164,7 @@ export struct SubjectBlogSheetContent {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.session.accentStrongColor())
               if (this.detail.createdAt.length > 0) {
-                Text(this.detail.createdAt)
+                Text(TimeFormatHelper.formatDisplayTime(this.detail.createdAt, this.session.settings.timeDisplayMode))
                   .fontSize(11)
                   .fontColor($r('app.color.text_tertiary'))
               }
@@ -174,9 +187,9 @@ export struct SubjectBlogSheetContent {
             })
           } else {
             Text(this.detail.content.length > 0 ? this.detail.content : '暂无正文内容')
-              .fontSize(this.session.settings.scaledFont(15))
+              .fontSize(this.session.settings.scaledReaderFont(15))
               .fontColor($r('app.color.text_primary'))
-              .lineHeight(25)
+              .lineHeight(Math.round(this.session.settings.scaledReaderFont(15) * 1.65))
               .copyOption(CopyOptions.InApp)
           }
         }
@@ -281,6 +294,14 @@ export struct SubjectTopicSheetContent {
         this.detail.title = this.titleHint;
       }
       this.isLoading = false;
+      if (ImmersiveHelper.shouldSkipBackgroundRefresh(
+        true,
+        this.session.settings.wifiOnlySilentRefresh,
+        this.session.settings.cacheFreshMinutes,
+        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+      )) {
+        return;
+      }
     } else {
       const placeholder: TopicDetailData = new TopicDetailData();
       placeholder.topicType = this.topicType;
@@ -334,7 +355,7 @@ export struct SubjectTopicSheetContent {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          Text(`${reply.floorText}${reply.timeText.length > 0 ? ` · ${reply.timeText}` : ''}`)
+          Text(`${reply.floorText}${reply.timeText.length > 0 ? ` · ${TimeFormatHelper.formatDisplayTime(reply.timeText, this.session.settings.timeDisplayMode)}` : ''}`)
             .fontSize(11)
             .fontColor($r('app.color.text_tertiary'))
             .flexShrink(0)
@@ -342,9 +363,9 @@ export struct SubjectTopicSheetContent {
         .width('100%')
 
         Text(reply.content)
-          .fontSize(this.session.settings.scaledFont(reply.isSubReply ? 13 : 14))
+          .fontSize(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14))
           .fontColor($r('app.color.text_secondary'))
-          .lineHeight(21)
+          .lineHeight(Math.round(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14) * 1.55))
           .copyOption(CopyOptions.InApp)
       }
       .layoutWeight(1)
@@ -384,7 +405,9 @@ export struct SubjectTopicSheetContent {
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_primary'))
-              Text(this.detail.createdAt.length > 0 ? `#1 · ${this.detail.createdAt}` : '#1 楼主')
+              Text(this.detail.createdAt.length > 0
+                ? `#1 · ${TimeFormatHelper.formatDisplayTime(this.detail.createdAt, this.session.settings.timeDisplayMode)}`
+                : '#1 楼主')
                 .fontSize(11)
                 .fontColor($r('app.color.text_tertiary'))
             }
@@ -406,9 +429,9 @@ export struct SubjectTopicSheetContent {
             })
           } else if (this.detail.content.length > 0) {
             Text(this.detail.content)
-              .fontSize(this.session.settings.scaledFont(14))
+              .fontSize(this.session.settings.scaledReaderFont(14))
               .fontColor($r('app.color.text_primary'))
-              .lineHeight(22)
+              .lineHeight(Math.round(this.session.settings.scaledReaderFont(14) * 1.6))
               .copyOption(CopyOptions.InApp)
           } else {
             Text(`（该话题主楼无正文或需在 ${this.session.settings.siteDomain} 网页端登录后查看完整内容）`)

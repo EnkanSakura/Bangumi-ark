@@ -9,6 +9,7 @@ import {
 } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
 import {
@@ -92,7 +93,7 @@ struct BlogDetailPage {
             .fontColor($r('app.color.text_tertiary'))
           Blank()
           if (reply.timeText.length > 0) {
-            Text(reply.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(reply.timeText, this.session.settings.timeDisplayMode))
               .fontSize(10)
               .fontColor($r('app.color.text_tertiary'))
           }
@@ -100,9 +101,9 @@ struct BlogDetailPage {
         .width('100%')
 
         Text(reply.content)
-          .fontSize(this.session.settings.scaledFont(13))
+          .fontSize(this.session.settings.scaledReaderFont(13))
           .fontColor($r('app.color.text_primary'))
-          .lineHeight(20)
+          .lineHeight(Math.round(this.session.settings.scaledReaderFont(13) * 1.55))
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -147,7 +148,7 @@ struct BlogDetailPage {
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.session.accentStrongColor())
                   if (this.detail.createdAt.length > 0) {
-                    Text(this.detail.createdAt)
+                    Text(TimeFormatHelper.formatDisplayTime(this.detail.createdAt, this.session.settings.timeDisplayMode))
                       .fontSize(11)
                       .fontColor($r('app.color.text_tertiary'))
                   }
@@ -184,9 +185,9 @@ struct BlogDetailPage {
                 })
               } else {
                 Text(this.detail.content.length > 0 ? this.detail.content : '暂无正文内容')
-                  .fontSize(this.session.settings.scaledFont(15))
+                  .fontSize(this.session.settings.scaledReaderFont(15))
                   .fontColor($r('app.color.text_primary'))
-                  .lineHeight(25)
+                  .lineHeight(Math.round(this.session.settings.scaledReaderFont(15) * 1.65))
                   .copyOption(CopyOptions.InApp)
               }
             }

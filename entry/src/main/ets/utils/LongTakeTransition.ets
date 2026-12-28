@@ -141,8 +141,13 @@ export class LongTakeTransitionManager {
     operation: NavigationOperation,
     uiContext: UIContext,
     onStart: () => void,
-    onEnd: () => void
+    onEnd: () => void,
+    reduceMotion: boolean = false
   ): NavigationAnimatedTransition | undefined {
+    if (reduceMotion) {
+      this.pendingCardRect = null;
+      return undefined;
+    }
     if (operation === NavigationOperation.PUSH && to.name === RouteNames.SUBJECT_DETAIL) {
       const rect: CardRectSnapshot | null = this.pendingCardRect;
       this.pendingCardRect = null;

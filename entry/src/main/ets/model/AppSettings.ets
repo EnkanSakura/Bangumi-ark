@@ -26,6 +26,8 @@ export interface AppSettingsRaw {
   saveSearchHistory?: boolean;
   showBasicFunctionNav?: boolean;
   discoverBasicNavColumns?: number;
+  discoverBasicNavOrder?: Array<string>;
+  discoverBasicNavEnabled?: Array<string>;
   discoverChannelOrder?: Array<string>;
   discoverEnabledChannels?: Array<string>;
   discoverFeaturedCountMode?: string;
@@ -36,6 +38,27 @@ export interface AppSettingsRaw {
   showChannelTags?: boolean;
   channelFriendFallbackToPublic?: boolean;
   favoriteCustomColors?: Array<string>;
+  // Subject detail preferences
+  subjectSummaryLines?: number;
+  subjectBlogPreviewCount?: number;
+  subjectTopicPreviewCount?: number;
+  subjectCommentPreviewCount?: number;
+  subjectSectionOrder?: Array<string>;
+  subjectEnabledSections?: Array<string>;
+  subjectPostOpenMode?: string;
+  showSubjectSwipeHint?: boolean;
+  // Reading & display
+  readerFontScale?: number;
+  timeDisplayMode?: string;
+  // Interaction & startup
+  rememberLastTab?: boolean;
+  defaultSheetDetent?: string;
+  reduceMotion?: boolean;
+  // Network & cache
+  connectTimeoutSec?: number;
+  readTimeoutSec?: number;
+  wifiOnlySilentRefresh?: boolean;
+  cacheFreshMinutes?: number;
 }
 
 export interface WebDavConfigRaw {
@@ -127,6 +150,14 @@ export class AppSettings {
   // Discover & Channel settings
   @Trace showBasicFunctionNav: boolean = true;
   @Trace discoverBasicNavColumns: number = 5;
+  @Trace discoverBasicNavOrder: Array<string> = [
+    'rank', 'new_season', 'catalog', 'yearbook', 'tags',
+    'blog', 'group', 'search', 'rakuen', 'timeline'
+  ];
+  @Trace discoverBasicNavEnabled: Array<string> = [
+    'rank', 'new_season', 'catalog', 'yearbook', 'tags',
+    'blog', 'group', 'search', 'rakuen', 'timeline'
+  ];
   @Trace discoverChannelOrder: Array<string> = ['anime', 'book', 'game', 'music', 'real'];
   @Trace discoverEnabledChannels: Array<string> = ['anime', 'book', 'game', 'music', 'real'];
   @Trace discoverFeaturedCountMode: string = 'auto';
@@ -139,6 +170,182 @@ export class AppSettings {
 
   // Favorite custom theme hex colors
   @Trace favoriteCustomColors: Array<string> = ['#39C5BB', '#F09199', '#7B5CE6'];
+
+  // Subject detail preferences (1a, 1b, 1c, 1d)
+  @Trace subjectSummaryLines: number = 5;
+  @Trace subjectBlogPreviewCount: number = 3;
+  @Trace subjectTopicPreviewCount: number = 4;
+  @Trace subjectCommentPreviewCount: number = 4;
+  @Trace subjectSectionOrder: Array<string> = [
+    'characters', 'staff', 'anitabi', 'relations', 'blogs', 'topics', 'comments'
+  ];
+  @Trace subjectEnabledSections: Array<string> = [
+    'characters', 'staff', 'anitabi', 'relations', 'blogs', 'topics', 'comments'
+  ];
+  @Trace subjectPostOpenMode: string = 'sheet';
+  @Trace showSubjectSwipeHint: boolean = true;
+
+  // Reading & display (2a, 2b)
+  @Trace readerFontScale: number = 1.0;
+  @Trace timeDisplayMode: string = 'relative';
+
+  // Interaction & startup (3a, 3b, 3c)
+  @Trace rememberLastTab: boolean = false;
+  @Trace defaultSheetDetent: string = 'large';
+  @Trace reduceMotion: boolean = false;
+
+  // Network & cache (4a, 4c)
+  @Trace connectTimeoutSec: number = 15;
+  @Trace readTimeoutSec: number = 20;
+  @Trace wifiOnlySilentRefresh: boolean = false;
+  @Trace cacheFreshMinutes: number = 0;
+
+  static readonly DEFAULT_BASIC_NAV_KEYS: string[] = [
+    'rank', 'new_season', 'catalog', 'yearbook', 'tags',
+    'blog', 'group', 'search', 'rakuen', 'timeline'
+  ];
+
+  static readonly DEFAULT_SUBJECT_SECTION_KEYS: string[] = [
+    'characters', 'staff', 'anitabi', 'relations', 'blogs', 'topics', 'comments'
+  ];
+
+  isBasicNavEnabled(key: string): boolean {
+    return this.discoverBasicNavEnabled.indexOf(key) >= 0;
+  }
+
+  activeOrderedBasicNav(): string[] {
+    const out: string[] = [];
+    for (let i: number = 0; i < this.discoverBasicNavOrder.length; i++) {
+      const k: string = this.discoverBasicNavOrder[i];
+      if (this.isBasicNavEnabled(k) && out.indexOf(k) < 0) {
+        out.push(k);
+      }
+    }
+    return out;
+  }
+
+  hiddenOrderedBasicNav(): string[] {
+    const out: string[] = [];
+    for (let i: number = 0; i < this.discoverBasicNavOrder.length; i++) {
+      const k: string = this.discoverBasicNavOrder[i];
+      if (!this.isBasicNavEnabled(k) && out.indexOf(k) < 0) {
+        out.push(k);
+      }
+    }
+    return out;
+  }
+
+  addBasicNav(key: string): void {
+    if (AppSettings.DEFAULT_BASIC_NAV_KEYS.indexOf(key) < 0) {
+      return;
+    }
+    if (!this.isBasicNavEnabled(key)) {
+      const nextEnabled: string[] = this.discoverBasicNavEnabled.slice();
+      nextEnabled.push(key);
+      this.discoverBasicNavEnabled = nextEnabled;
+    }
+    // Move newly added item to end of enabled order
+    const enabledList: string[] = [];
+    const hiddenList: string[] = [];
+    for (let i: number = 0; i < this.discoverBasicNavOrder.length; i++) {
+      const cur: string = this.discoverBasicNavOrder[i];
+      if (cur === key) {
+        continue;
+      }
+      if (this.isBasicNavEnabled(cur)) {
+        enabledList.push(cur);
+      } else {
+        hiddenList.push(cur);
+      }
+    }
+    enabledList.push(key);
+    this.discoverBasicNavOrder = enabledList.concat(hiddenList);
+  }
+
+  removeBasicNav(key: string): boolean {
+    const active: string[] = this.activeOrderedBasicNav();
+    if (active.length <= 1) {
+      return false;
+    }
+    const nextEnabled: string[] = [];
+    for (let i: number = 0; i < this.discoverBasicNavEnabled.length; i++) {
+      const cur: string = this.discoverBasicNavEnabled[i];
+      if (cur !== key && nextEnabled.indexOf(cur) < 0) {
+        nextEnabled.push(cur);
+      }
+    }
+    if (nextEnabled.length === 0) {
+      return false;
+    }
+    this.discoverBasicNavEnabled = nextEnabled;
+    return true;
+  }
+
+  moveBasicNav(key: string, delta: number): void {
+    const active: string[] = this.activeOrderedBasicNav();
+    const idx: number = active.indexOf(key);
+    const target: number = idx + delta;
+    if (idx < 0 || target < 0 || target >= active.length) {
+      return;
+    }
+    const tmp: string = active[idx];
+    active[idx] = active[target];
+    active[target] = tmp;
+    this.discoverBasicNavOrder = active.concat(this.hiddenOrderedBasicNav());
+  }
+
+  resetBasicNav(): void {
+    this.discoverBasicNavOrder = AppSettings.DEFAULT_BASIC_NAV_KEYS.slice();
+    this.discoverBasicNavEnabled = AppSettings.DEFAULT_BASIC_NAV_KEYS.slice();
+  }
+
+  isSubjectSectionEnabled(key: string): boolean {
+    return this.subjectEnabledSections.indexOf(key) >= 0;
+  }
+
+  toggleSubjectSection(key: string, enabled: boolean): void {
+    const next: string[] = [];
+    for (let i: number = 0; i < this.subjectEnabledSections.length; i++) {
+      const cur: string = this.subjectEnabledSections[i];
+      if (cur !== key && next.indexOf(cur) < 0) {
+        next.push(cur);
+      }
+    }
+    if (enabled && AppSettings.DEFAULT_SUBJECT_SECTION_KEYS.indexOf(key) >= 0) {
+      next.push(key);
+    }
+    this.subjectEnabledSections = next;
+  }
+
+  moveSubjectSection(key: string, delta: number): void {
+    const arr: string[] = this.subjectSectionOrder.slice();
+    const idx: number = arr.indexOf(key);
+    const target: number = idx + delta;
+    if (idx < 0 || target < 0 || target >= arr.length) {
+      return;
+    }
+    const tmp: string = arr[idx];
+    arr[idx] = arr[target];
+    arr[target] = tmp;
+    this.subjectSectionOrder = arr;
+  }
+
+  resetSubjectSections(): void {
+    this.subjectSectionOrder = AppSettings.DEFAULT_SUBJECT_SECTION_KEYS.slice();
+    this.subjectEnabledSections = AppSettings.DEFAULT_SUBJECT_SECTION_KEYS.slice();
+  }
+
+  clearFavoriteColors(): void {
+    this.favoriteCustomColors = [];
+  }
+
+  scaledReaderFont(baseSize: number): number {
+    return Math.round(baseSize * this.fontScale() * this.readerFontScale);
+  }
+
+  isMediumSheetDefault(): boolean {
+    return this.defaultSheetDetent === 'medium';
+  }
 
   resolveFeaturedCount(breakpoint: string): number {
     if (this.discoverFeaturedCountMode === '6') {
@@ -343,6 +550,8 @@ export class AppSettings {
       saveSearchHistory: this.saveSearchHistory,
       showBasicFunctionNav: this.showBasicFunctionNav,
       discoverBasicNavColumns: this.discoverBasicNavColumns,
+      discoverBasicNavOrder: this.discoverBasicNavOrder.slice(),
+      discoverBasicNavEnabled: this.discoverBasicNavEnabled.slice(),
       discoverChannelOrder: this.discoverChannelOrder.slice(),
       discoverEnabledChannels: this.discoverEnabledChannels.slice(),
       discoverFeaturedCountMode: this.discoverFeaturedCountMode,
@@ -352,7 +561,24 @@ export class AppSettings {
       showChannelTopics: this.showChannelTopics,
       showChannelTags: this.showChannelTags,
       channelFriendFallbackToPublic: this.channelFriendFallbackToPublic,
-      favoriteCustomColors: this.favoriteCustomColors.slice()
+      favoriteCustomColors: this.favoriteCustomColors.slice(),
+      subjectSummaryLines: this.subjectSummaryLines,
+      subjectBlogPreviewCount: this.subjectBlogPreviewCount,
+      subjectTopicPreviewCount: this.subjectTopicPreviewCount,
+      subjectCommentPreviewCount: this.subjectCommentPreviewCount,
+      subjectSectionOrder: this.subjectSectionOrder.slice(),
+      subjectEnabledSections: this.subjectEnabledSections.slice(),
+      subjectPostOpenMode: this.subjectPostOpenMode,
+      showSubjectSwipeHint: this.showSubjectSwipeHint,
+      readerFontScale: this.readerFontScale,
+      timeDisplayMode: this.timeDisplayMode,
+      rememberLastTab: this.rememberLastTab,
+      defaultSheetDetent: this.defaultSheetDetent,
+      reduceMotion: this.reduceMotion,
+      connectTimeoutSec: this.connectTimeoutSec,
+      readTimeoutSec: this.readTimeoutSec,
+      wifiOnlySilentRefresh: this.wifiOnlySilentRefresh,
+      cacheFreshMinutes: this.cacheFreshMinutes
     };
     return raw;
   }
@@ -419,6 +645,38 @@ export class AppSettings {
     this.showBasicFunctionNav = raw.showBasicFunctionNav ?? true;
     this.discoverBasicNavColumns = raw.discoverBasicNavColumns === 4 ? 4 : 5;
 
+    const validNavKeys: string[] = AppSettings.DEFAULT_BASIC_NAV_KEYS;
+    const nextNavOrder: string[] = [];
+    if (raw.discoverBasicNavOrder !== undefined && Array.isArray(raw.discoverBasicNavOrder)) {
+      for (let i: number = 0; i < raw.discoverBasicNavOrder.length; i++) {
+        const k: string = raw.discoverBasicNavOrder[i];
+        if (validNavKeys.indexOf(k) >= 0 && nextNavOrder.indexOf(k) < 0) {
+          nextNavOrder.push(k);
+        }
+      }
+    }
+    for (let i: number = 0; i < validNavKeys.length; i++) {
+      if (nextNavOrder.indexOf(validNavKeys[i]) < 0) {
+        nextNavOrder.push(validNavKeys[i]);
+      }
+    }
+    this.discoverBasicNavOrder = nextNavOrder;
+
+    const nextNavEnabled: string[] = [];
+    if (raw.discoverBasicNavEnabled !== undefined && Array.isArray(raw.discoverBasicNavEnabled)) {
+      for (let i: number = 0; i < raw.discoverBasicNavEnabled.length; i++) {
+        const k: string = raw.discoverBasicNavEnabled[i];
+        if (validNavKeys.indexOf(k) >= 0 && nextNavEnabled.indexOf(k) < 0) {
+          nextNavEnabled.push(k);
+        }
+      }
+    } else {
+      for (let i: number = 0; i < validNavKeys.length; i++) {
+        nextNavEnabled.push(validNavKeys[i]);
+      }
+    }
+    this.discoverBasicNavEnabled = nextNavEnabled.length > 0 ? nextNavEnabled : [validNavKeys[0]];
+
     const validSlugs: string[] = ['anime', 'book', 'game', 'music', 'real'];
     const nextOrder: string[] = [];
     if (raw.discoverChannelOrder !== undefined && Array.isArray(raw.discoverChannelOrder)) {
@@ -457,16 +715,76 @@ export class AppSettings {
     this.showChannelTags = raw.showChannelTags ?? true;
     this.channelFriendFallbackToPublic = raw.channelFriendFallbackToPublic ?? true;
 
-    const nextFavs: string[] = [];
     if (raw.favoriteCustomColors !== undefined && Array.isArray(raw.favoriteCustomColors)) {
+      const nextFavs: string[] = [];
       for (let i: number = 0; i < raw.favoriteCustomColors.length && nextFavs.length < 12; i++) {
         const norm: string = ThemePalette.normalizeHex(raw.favoriteCustomColors[i]);
         if (norm.length === 7 && nextFavs.indexOf(norm) < 0) {
           nextFavs.push(norm);
         }
       }
+      this.favoriteCustomColors = nextFavs;
+    } else {
+      this.favoriteCustomColors = ['#39C5BB', '#F09199', '#7B5CE6'];
     }
-    this.favoriteCustomColors = nextFavs.length > 0 ? nextFavs : ['#39C5BB', '#F09199', '#7B5CE6'];
+
+    const sLines: number = raw.subjectSummaryLines ?? 5;
+    this.subjectSummaryLines = (sLines === 3 || sLines === 8) ? sLines : 5;
+    const bCnt: number = raw.subjectBlogPreviewCount ?? 3;
+    this.subjectBlogPreviewCount = (bCnt === 2 || bCnt === 5) ? bCnt : 3;
+    const tCnt: number = raw.subjectTopicPreviewCount ?? 4;
+    this.subjectTopicPreviewCount = (tCnt === 2 || tCnt === 6) ? tCnt : 4;
+    const cCnt: number = raw.subjectCommentPreviewCount ?? 4;
+    this.subjectCommentPreviewCount = (cCnt === 2 || cCnt === 6) ? cCnt : 4;
+
+    const validSubjKeys: string[] = AppSettings.DEFAULT_SUBJECT_SECTION_KEYS;
+    const nextSubjOrder: string[] = [];
+    if (raw.subjectSectionOrder !== undefined && Array.isArray(raw.subjectSectionOrder)) {
+      for (let i: number = 0; i < raw.subjectSectionOrder.length; i++) {
+        const k: string = raw.subjectSectionOrder[i];
+        if (validSubjKeys.indexOf(k) >= 0 && nextSubjOrder.indexOf(k) < 0) {
+          nextSubjOrder.push(k);
+        }
+      }
+    }
+    for (let i: number = 0; i < validSubjKeys.length; i++) {
+      if (nextSubjOrder.indexOf(validSubjKeys[i]) < 0) {
+        nextSubjOrder.push(validSubjKeys[i]);
+      }
+    }
+    this.subjectSectionOrder = nextSubjOrder;
+
+    if (raw.subjectEnabledSections !== undefined && Array.isArray(raw.subjectEnabledSections)) {
+      const nextSubjEnabled: string[] = [];
+      for (let i: number = 0; i < raw.subjectEnabledSections.length; i++) {
+        const k: string = raw.subjectEnabledSections[i];
+        if (validSubjKeys.indexOf(k) >= 0 && nextSubjEnabled.indexOf(k) < 0) {
+          nextSubjEnabled.push(k);
+        }
+      }
+      this.subjectEnabledSections = nextSubjEnabled;
+    } else {
+      this.subjectEnabledSections = validSubjKeys.slice();
+    }
+
+    this.subjectPostOpenMode = raw.subjectPostOpenMode === 'page' ? 'page' : 'sheet';
+    this.showSubjectSwipeHint = raw.showSubjectSwipeHint ?? true;
+
+    const rfScale: number = raw.readerFontScale ?? 1.0;
+    this.readerFontScale = (rfScale === 0.9 || rfScale === 1.12 || rfScale === 1.25) ? rfScale : 1.0;
+    this.timeDisplayMode = raw.timeDisplayMode === 'absolute' ? 'absolute' : 'relative';
+
+    this.rememberLastTab = raw.rememberLastTab ?? false;
+    this.defaultSheetDetent = raw.defaultSheetDetent === 'medium' ? 'medium' : 'large';
+    this.reduceMotion = raw.reduceMotion ?? false;
+
+    const cSec: number = raw.connectTimeoutSec ?? 15;
+    this.connectTimeoutSec = (cSec === 10 || cSec === 30) ? cSec : 15;
+    const rSec: number = raw.readTimeoutSec ?? 20;
+    this.readTimeoutSec = (rSec === 15 || rSec === 40) ? rSec : 20;
+    this.wifiOnlySilentRefresh = raw.wifiOnlySilentRefresh ?? false;
+    const freshMin: number = raw.cacheFreshMinutes ?? 0;
+    this.cacheFreshMinutes = (freshMin === 15 || freshMin === 60 || freshMin === 360) ? freshMin : 0;
   }
 
   static fromJson(jsonStr: string): AppSettings {

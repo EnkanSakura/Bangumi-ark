@@ -233,6 +233,7 @@ export class AppSessionStore {
     }
     this.applyColorMode(this.settings.colorMode);
     this.applyThemeColor(this.settings.themeColorKey);
+    HttpClient.setTimeouts(this.settings.connectTimeoutSec, this.settings.readTimeoutSec);
     const savedCookie: string = PreferencesStore.getString(PrefKeys.WEB_COOKIE, '').trim();
     this.webCookie = savedCookie;
     this.hasWebCookie = savedCookie.length > 0;
@@ -265,6 +266,45 @@ export class AppSessionStore {
     }
     this.applyColorMode(this.settings.colorMode);
     this.applyThemeColor(this.settings.themeColorKey);
+    HttpClient.setTimeouts(this.settings.connectTimeoutSec, this.settings.readTimeoutSec);
+    this.settingsVersion = this.settingsVersion + 1;
+  }
+
+  getLastTabIndex(): number {
+    const raw: string = PreferencesStore.getString(PrefKeys.LAST_TAB_INDEX, '0');
+    const idx: number = Number.parseInt(raw, 10);
+    return (!Number.isNaN(idx) && idx >= 0 && idx <= 4) ? idx : 0;
+  }
+
+  async saveLastTabIndex(index: number): Promise<void> {
+    if (index < 0 || index > 4) {
+      return;
+    }
+    await PreferencesStore.putString(PrefKeys.LAST_TAB_INDEX, `${index}`);
+  }
+
+  getSearchHistoryCount(): number {
+    const raw: string = PreferencesStore.getString(PrefKeys.SEARCH_HISTORY, '[]');
+    try {
+      const arr: string[] = JSON.parse(raw) as string[];
+      return Array.isArray(arr) ? arr.length : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  exportSettingsOnlyJson(): string {
+    return BackupCodec.buildSettingsOnlyJson(this.settings);
+  }
+
+  clearImageCache(): void {
+    ProxyImageLoader.clearCache();
+    this.settingsVersion = this.settingsVersion + 1;
+  }
+
+  clearApiJsonCache(): void {
+    HttpClient.resetApiCacheCount();
+    ResponseCacheStore.clearAll();
     this.settingsVersion = this.settingsVersion + 1;
   }
 
@@ -312,6 +352,12 @@ export class AppSessionStore {
     HttpClient.resetApiCacheCount();
     ResponseCacheStore.clearAll();
     this.settingsVersion = this.settingsVersion + 1;
+  }
+
+  sheetDetentOrder(): [SheetSize, SheetSize] {
+    return this.settings.isMediumSheetDefault()
+      ? [SheetSize.MEDIUM, SheetSize.LARGE]
+      : [SheetSize.LARGE, SheetSize.MEDIUM];
   }
 
   async clearAllPersonalData(): Promise<void> {

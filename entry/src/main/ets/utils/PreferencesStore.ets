@@ -18,6 +18,7 @@ export class PrefKeys {
   static readonly APP_SETTINGS: string = 'app_settings_json';
   static readonly WEBDAV_CONFIG: string = 'webdav_config_json';
   static readonly WEB_COOKIE: string = 'bgm_web_cookie';
+  static readonly LAST_TAB_INDEX: string = 'last_tab_index';
 }
 
 export class PreferencesStore {

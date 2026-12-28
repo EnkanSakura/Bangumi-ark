@@ -18,6 +18,8 @@ import {
   UserCollectionItem
 } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
+import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { AppSessionStore } from './AppSessionStore';
 
 @ObservedV2
@@ -325,30 +327,47 @@ export class SubjectDetailViewModel {
 
     const session: AppSessionStore = AppSessionStore.getInstance();
     const token: string = session.isLoggedIn ? session.accessToken : '';
+    const wifiOnly: boolean = session.settings.wifiOnlySilentRefresh;
+    const freshMin: number = session.settings.cacheFreshMinutes;
+
+    const shouldSkip = (hasCache: boolean, key: string): boolean => {
+      return ImmersiveHelper.shouldSkipBackgroundRefresh(
+        hasCache,
+        wifiOnly,
+        freshMin,
+        ResponseCacheStore.getEntryAgeMinutes(key)
+      );
+    };
 
     // Launch every section independently so no slow API stalls any other section.
-    const detailTask: Promise<void> = BangumiRepository.fetchSubjectDetail(subjectId, token)
-      .then((res: RepoResponse<SubjectItem | null>) => {
-        if (seq !== this.loadSeq) {
-          return;
-        }
-        if (res.ok && res.data !== null) {
-          this.subject = res.data;
-          BangumiRepository.saveCachedJson<SubjectItem>(`subj_detail_${subjectId}`, res.data);
-          this.errorMessage = '';
-        } else if (this.subject.summary.length === 0 && this.subject.ratingTotal === 0) {
-          this.errorMessage = res.errorMessage;
-        }
-      })
-      .finally(() => {
-        if (seq === this.loadSeq) {
-          this.isLoadingDetail = false;
-        }
-      });
+    const detailKey: string = `subj_detail_${subjectId}`;
+    const hasDetailCache: boolean = this.subject.summary.length > 0 || this.subject.ratingTotal > 0;
+    const detailTask: Promise<void> = shouldSkip(hasDetailCache, detailKey)
+      ? Promise.resolve()
+      : BangumiRepository.fetchSubjectDetail(subjectId, token)
+        .then((res: RepoResponse<SubjectItem | null>) => {
+          if (seq !== this.loadSeq) {
+            return;
+          }
+          if (res.ok && res.data !== null) {
+            this.subject = res.data;
+            BangumiRepository.saveCachedJson<SubjectItem>(detailKey, res.data);
+            this.errorMessage = '';
+          } else if (this.subject.summary.length === 0 && this.subject.ratingTotal === 0) {
+            this.errorMessage = res.errorMessage;
+          }
+        })
+        .finally(() => {
+          if (seq === this.loadSeq) {
+            this.isLoadingDetail = false;
+          }
+        });
 
-    const epTask: Promise<void> = (session.isLoggedIn
-      ? BangumiRepository.fetchUserSubjectEpisodes(subjectId, token, 50)
-      : BangumiRepository.fetchSubjectEpisodes(subjectId, 50, 0))
+    const epTask: Promise<void> = shouldSkip(this.episodes.length > 0, `subj_eps_${subjectId}`)
+      ? Promise.resolve()
+      : (session.isLoggedIn
+        ? BangumiRepository.fetchUserSubjectEpisodes(subjectId, token, 50)
+        : BangumiRepository.fetchSubjectEpisodes(subjectId, 50, 0))
       .then(async (res: RepoResponse<EpisodeItem[]>) => {
         if (seq !== this.loadSeq) {
           return;
@@ -393,7 +412,9 @@ export class SubjectDetailViewModel {
         })
       : Promise.resolve();
 
-    const charTask: Promise<void> = BangumiRepository.fetchSubjectCharacters(subjectId)
+    const charTask: Promise<void> = shouldSkip(this.characters.length > 0, `subj_chars_${subjectId}`)
+      ? Promise.resolve()
+      : BangumiRepository.fetchSubjectCharacters(subjectId)
       .then((res: RepoResponse<CharacterItem[]>) => {
         if (seq !== this.loadSeq) {
           return;
@@ -414,7 +435,9 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const staffTask: Promise<void> = BangumiRepository.fetchSubjectPersons(subjectId)
+    const staffTask: Promise<void> = shouldSkip(this.staffList.length > 0, `subj_staff_${subjectId}`)
+      ? Promise.resolve()
+      : BangumiRepository.fetchSubjectPersons(subjectId)
       .then((res: RepoResponse<StaffItem[]>) => {
         if (seq !== this.loadSeq) {
           return;
@@ -435,7 +458,9 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const relTask: Promise<void> = BangumiRepository.fetchSubjectRelations(subjectId)
+    const relTask: Promise<void> = shouldSkip(this.relations.length > 0, `subj_rels_${subjectId}`)
+      ? Promise.resolve()
+      : BangumiRepository.fetchSubjectRelations(subjectId)
       .then((res: RepoResponse<RelatedSubjectItem[]>) => {
         if (seq !== this.loadSeq) {
           return;
@@ -456,7 +481,9 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const boardTask: Promise<void> = BangumiRepository.fetchSubjectBoard(subjectId)
+    const boardTask: Promise<void> = shouldSkip(this.blogs.length > 0 || this.topics.length > 0, `subj_board_${subjectId}`)
+      ? Promise.resolve()
+      : BangumiRepository.fetchSubjectBoard(subjectId)
       .then((res: RepoResponse<SubjectBoardData>) => {
         if (seq !== this.loadSeq) {
           return;
@@ -478,7 +505,9 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const cmtTask: Promise<void> = BangumiRepository.fetchSubjectComments(subjectId)
+    const cmtTask: Promise<void> = shouldSkip(this.comments.length > 0, `subj_cmts_${subjectId}`)
+      ? Promise.resolve()
+      : BangumiRepository.fetchSubjectComments(subjectId)
       .then((res: RepoResponse<SubjectCommentItem[]>) => {
         if (seq !== this.loadSeq) {
           return;
@@ -499,7 +528,9 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const anitabiTask: Promise<void> = BangumiRepository.fetchAnitabiLandmarks(subjectId)
+    const anitabiTask: Promise<void> = shouldSkip(this.anitabiLoaded, `subj_anitabi_${subjectId}`)
+      ? Promise.resolve()
+      : BangumiRepository.fetchAnitabiLandmarks(subjectId)
       .then((res: RepoResponse<AnitabiSubjectData>) => {
         if (seq !== this.loadSeq) {
           return;

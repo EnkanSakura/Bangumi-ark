@@ -27,6 +27,7 @@ import { HtmlParser } from '../main/ets/utils/HtmlParser';
 import { HttpClient } from '../main/ets/utils/HttpClient';
 import { ImmersiveHelper, ScrollHideDetector } from '../main/ets/utils/ImmersiveHelper';
 import { ResponseCacheStore } from '../main/ets/utils/ResponseCacheStore';
+import { TimeFormatHelper } from '../main/ets/utils/TimeFormatHelper';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../main/ets/utils/LongTakeTransition';
 import { BackupCodec, BackupPayload } from '../main/ets/utils/WebDavSyncService';
 import { SubjectDetailViewModel } from '../main/ets/viewmodel/SubjectDetailViewModel';
@@ -465,6 +466,110 @@ export default function bangumiUnitTest() {
       expect(SubjectDetailViewModel.controversyLabel(std)).assertEqual('共识极高');
       expect(SubjectDetailViewModel.controversyLabel(1.30)).assertEqual('口碑稳定');
       expect(SubjectDetailViewModel.controversyLabel(1.90)).assertEqual('争议较大');
+    });
+
+    it('newSettingsRoundtripAndGridHelpersWork', 0, () => {
+      // ThemePalette strips #AARRGGBB from HdsColorPicker
+      expect(ThemePalette.normalizeHex('#FFFF0000')).assertEqual('#FF0000');
+      expect(ThemePalette.normalizeHex('#8039c5bb')).assertEqual('#39C5BB');
+      expect(ThemePalette.normalizeHex('#abc')).assertEqual('#AABBCC');
+
+      // TimeFormatHelper relative & absolute formatting
+      const fixedNow: number = new Date(2026, 11, 28, 16, 0, 0, 0).getTime();
+      expect(TimeFormatHelper.formatDisplayTime('1d 2h ago', 'relative', fixedNow)).assertEqual('1天前');
+      expect(TimeFormatHelper.formatDisplayTime('2d 14h ago', 'relative', fixedNow)).assertEqual('2天前');
+      expect(TimeFormatHelper.formatDisplayTime('1d 2h ago', 'absolute', fixedNow)).assertEqual('2026-12-27 14:00');
+      expect(TimeFormatHelper.formatDisplayTime('2026-12-26 18:41', 'relative', fixedNow)).assertEqual('1天前');
+      expect(TimeFormatHelper.formatDisplayTime('2026-12-26 18:41', 'absolute', fixedNow)).assertEqual('2026-12-26 18:41');
+      expect(TimeFormatHelper.formatDisplayTime('2024-2-14', 'relative', fixedNow)).assertEqual('2024-02-14');
+
+      // AppSettings basic nav grid editor (remove, min-1 guard, add, move, reset)
+      const s: AppSettings = new AppSettings();
+      expect(s.activeOrderedBasicNav().length).assertEqual(10);
+      expect(s.removeBasicNav('timeline')).assertTrue();
+      expect(s.isBasicNavEnabled('timeline')).assertFalse();
+      expect(s.activeOrderedBasicNav().length).assertEqual(9);
+      s.moveBasicNav('new_season', -1);
+      expect(s.activeOrderedBasicNav()[0]).assertEqual('new_season');
+      s.addBasicNav('timeline');
+      expect(s.isBasicNavEnabled('timeline')).assertTrue();
+      expect(s.activeOrderedBasicNav()[9]).assertEqual('timeline');
+
+      // Keep at least 1 basic nav entry
+      const allKeys: string[] = s.activeOrderedBasicNav().slice();
+      for (let i: number = 0; i < allKeys.length - 1; i++) {
+        s.removeBasicNav(allKeys[i]);
+      }
+      expect(s.activeOrderedBasicNav().length).assertEqual(1);
+      expect(s.removeBasicNav(s.activeOrderedBasicNav()[0])).assertFalse();
+      s.resetBasicNav();
+      expect(s.activeOrderedBasicNav().length).assertEqual(10);
+
+      // Subject section order/toggle & all 14 new preferences roundtrip
+      s.subjectSummaryLines = 8;
+      s.subjectBlogPreviewCount = 5;
+      s.subjectTopicPreviewCount = 6;
+      s.subjectCommentPreviewCount = 2;
+      s.toggleSubjectSection('anitabi', false);
+      s.moveSubjectSection('comments', -1);
+      s.subjectPostOpenMode = 'page';
+      s.showSubjectSwipeHint = false;
+      s.readerFontScale = 1.12;
+      s.timeDisplayMode = 'absolute';
+      s.rememberLastTab = true;
+      s.defaultSheetDetent = 'medium';
+      s.reduceMotion = true;
+      s.connectTimeoutSec = 30;
+      s.readTimeoutSec = 40;
+      s.wifiOnlySilentRefresh = true;
+      s.cacheFreshMinutes = 60;
+      s.clearFavoriteColors();
+
+      const restored: AppSettings = AppSettings.fromJson(s.toJson());
+      expect(restored.subjectSummaryLines).assertEqual(8);
+      expect(restored.subjectBlogPreviewCount).assertEqual(5);
+      expect(restored.subjectTopicPreviewCount).assertEqual(6);
+      expect(restored.subjectCommentPreviewCount).assertEqual(2);
+      expect(restored.isSubjectSectionEnabled('anitabi')).assertFalse();
+      expect(restored.subjectSectionOrder[5]).assertEqual('comments');
+      expect(restored.subjectPostOpenMode).assertEqual('page');
+      expect(restored.showSubjectSwipeHint).assertFalse();
+      expect(restored.readerFontScale).assertEqual(1.12);
+      expect(restored.timeDisplayMode).assertEqual('absolute');
+      expect(restored.rememberLastTab).assertTrue();
+      expect(restored.isMediumSheetDefault()).assertTrue();
+      expect(restored.reduceMotion).assertTrue();
+      expect(restored.connectTimeoutSec).assertEqual(30);
+      expect(restored.readTimeoutSec).assertEqual(40);
+      expect(restored.wifiOnlySilentRefresh).assertTrue();
+      expect(restored.cacheFreshMinutes).assertEqual(60);
+      expect(restored.favoriteCustomColors.length).assertEqual(0);
+      expect(restored.scaledReaderFont(15)).assertEqual(17);
+
+      // Settings-only JSON export omits tracked progress and search history
+      const settingsOnlyJson: string = BackupCodec.buildSettingsOnlyJson(restored);
+      const parsedOnly: BackupPayload | null = BackupCodec.parseBackupJson(settingsOnlyJson);
+      expect(parsedOnly !== null).assertTrue();
+      if (parsedOnly !== null) {
+        expect(parsedOnly.settings !== undefined).assertTrue();
+        expect(parsedOnly.localTracked === undefined).assertTrue();
+        expect(parsedOnly.searchHistory === undefined).assertTrue();
+      }
+
+      // HttpClient timeouts clamping
+      HttpClient.setTimeouts(30, 40);
+      expect(HttpClient.getConnectTimeoutMs()).assertEqual(30000);
+      expect(HttpClient.getReadTimeoutMs()).assertEqual(40000);
+      HttpClient.setTimeouts(1, 200);
+      expect(HttpClient.getConnectTimeoutMs()).assertEqual(5000);
+      expect(HttpClient.getReadTimeoutMs()).assertEqual(90000);
+      HttpClient.setTimeouts(15, 20);
+
+      // Cache refresh skip helper
+      expect(ImmersiveHelper.shouldSkipBackgroundRefresh(false, true, 60, 1)).assertFalse();
+      expect(ImmersiveHelper.shouldSkipBackgroundRefresh(true, false, 60, 30)).assertTrue();
+      expect(ImmersiveHelper.shouldSkipBackgroundRefresh(true, false, 60, 90)).assertFalse();
+      expect(ImmersiveHelper.shouldSkipBackgroundRefresh(true, false, 0, 5)).assertFalse();
     });
   });
 }

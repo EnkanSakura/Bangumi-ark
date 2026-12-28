@@ -41,8 +41,25 @@ export class PingResult {
 
 export class HttpClient {
   private static responseCacheCount: number = 0;
+  private static connectTimeoutMs: number = ApiConstants.CONNECT_TIMEOUT_MS;
+  private static readTimeoutMs: number = ApiConstants.READ_TIMEOUT_MS;
   private static appVersion: string = ApiConstants.APP_VERSION;
   private static globalUserAgent: string = ApiConstants.buildUserAgent(ApiConstants.APP_VERSION);
+
+  static setTimeouts(connectSec: number, readSec: number): void {
+    const cSec: number = Math.max(5, Math.min(60, Math.round(connectSec)));
+    const rSec: number = Math.max(5, Math.min(90, Math.round(readSec)));
+    HttpClient.connectTimeoutMs = cSec * 1000;
+    HttpClient.readTimeoutMs = rSec * 1000;
+  }
+
+  static getConnectTimeoutMs(): number {
+    return HttpClient.connectTimeoutMs;
+  }
+
+  static getReadTimeoutMs(): number {
+    return HttpClient.readTimeoutMs;
+  }
 
   static getAppVersion(): string {
     return HttpClient.appVersion;
@@ -95,8 +112,8 @@ export class HttpClient {
       const options: http.HttpRequestOptions = {
         method: method,
         header: headers,
-        connectTimeout: ApiConstants.CONNECT_TIMEOUT_MS,
-        readTimeout: ApiConstants.READ_TIMEOUT_MS,
+        connectTimeout: HttpClient.connectTimeoutMs,
+        readTimeout: HttpClient.readTimeoutMs,
         expectDataType: http.HttpDataType.STRING,
         usingProxy: HttpClient.resolveProxyOption()
       };
@@ -227,8 +244,8 @@ export class HttpClient {
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,
         header: headers,
-        connectTimeout: ApiConstants.CONNECT_TIMEOUT_MS,
-        readTimeout: ApiConstants.READ_TIMEOUT_MS,
+        connectTimeout: HttpClient.connectTimeoutMs,
+        readTimeout: HttpClient.readTimeoutMs,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
         usingProxy: HttpClient.resolveProxyOption()
       };

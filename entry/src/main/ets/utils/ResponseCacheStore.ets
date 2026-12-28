@@ -137,4 +137,59 @@ export class ResponseCacheStore {
       return ResponseCacheStore.memoryCache.size;
     }
   }
+
+  static getTotalSizeKb(): number {
+    if (ResponseCacheStore.cacheDirPath.length === 0) {
+      return 0;
+    }
+    try {
+      if (!fs.accessSync(ResponseCacheStore.cacheDirPath)) {
+        return 0;
+      }
+      const entries: string[] = fs.listFileSync(ResponseCacheStore.cacheDirPath);
+      let totalBytes: number = 0;
+      for (let i: number = 0; i < entries.length; i++) {
+        try {
+          const stat: fs.Stat = fs.statSync(`${ResponseCacheStore.cacheDirPath}/${entries[i]}`);
+          if (stat.size > 0) {
+            totalBytes += stat.size;
+          }
+        } catch (e) {
+          // Ignore single file stat failure
+        }
+      }
+      return Math.round(totalBytes / 1024);
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  static getEntryAgeMinutes(key: string): number {
+    const path: string = ResponseCacheStore.filePathFor(ResponseCacheStore.sanitizeKey(key));
+    if (path.length === 0) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    try {
+      if (!fs.accessSync(path)) {
+        return Number.MAX_SAFE_INTEGER;
+      }
+      const stat: fs.Stat = fs.statSync(path);
+      const rawMtime: number = stat.mtime;
+      if (rawMtime <= 0) {
+        return Number.MAX_SAFE_INTEGER;
+      }
+      const mtimeMs: number = rawMtime > 1000000000000 ? rawMtime : rawMtime * 1000;
+      const ageMs: number = Date.now() - mtimeMs;
+      return ageMs > 0 ? ageMs / 60000 : 0;
+    } catch (e) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+  }
+
+  static isFresh(key: string, maxAgeMinutes: number): boolean {
+    if (maxAgeMinutes <= 0) {
+      return false;
+    }
+    return ResponseCacheStore.getEntryAgeMinutes(key) <= maxAgeMinutes;
+  }
 }

@@ -3,6 +3,7 @@ import { ChannelMeta, CollectionTypeCode, FilterOption, RouteNames, SubjectTypeC
 import { DesignTokens } from '../common/DesignTokens';
 import {
   AnitabiPointItem,
+  BlogDetailRouteParam,
   ChannelBlogItem,
   CharacterDetailRouteParam,
   CharacterItem,
@@ -17,9 +18,11 @@ import {
   SubjectDetailRouteParam,
   SubjectTagItem,
   SubjectTopicItem,
-  TagBrowserRouteParam
+  TagBrowserRouteParam,
+  TopicDetailRouteParam
 } from '../model/BangumiModels';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../utils/LongTakeTransition';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { SubjectDetailViewModel } from '../viewmodel/SubjectDetailViewModel';
@@ -43,6 +46,7 @@ export function SubjectDetailPageBuilder() {
 @ComponentV2
 struct FadeExpandToggle {
   @Param expanded: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Event onToggle: () => void = () => {};
 
   build() {
@@ -52,7 +56,7 @@ struct FadeExpandToggle {
           .fontSize(12)
           .fontColor([$r('app.color.text_tertiary')])
           .rotate({ angle: this.expanded ? 0 : 180 })
-          .animation({ duration: 180, curve: Curve.EaseOut })
+          .animation(this.reduceMotion ? undefined : { duration: 180, curve: Curve.EaseOut })
       }
       .width(56)
       .height(28)
@@ -80,12 +84,52 @@ struct RightSwipeHintWrap {
   private emptyContent() {
   }
 
-  private fadeTransparentColor(): string {
-    return this.session.isEffectiveDarkMode() ? '#001D1E20' : '#00F7F6F7';
+  private overlayHeight(): number {
+    return this.measuredHeight > 0 ? this.measuredHeight : this.fadeHeightFallback;
   }
 
-  private fadeOpaqueColor(): string {
-    return this.session.isEffectiveDarkMode() ? '#FF1D1E20' : '#FFF7F6F7';
+  private fadeBaseHex(): string {
+    return this.session.isEffectiveDarkMode() ? '1D1E20' : 'F7F6F7';
+  }
+
+  private fadeTransparentColor(): string {
+    return `#00${this.fadeBaseHex()}`;
+  }
+
+  private fadeMidColor(): string {
+    const mode: string = this.session.settings.materialStyle;
+    if (mode === 'ultra_thin') {
+      return `#40${this.fadeBaseHex()}`;
+    }
+    if (mode === 'regular') {
+      return `#78${this.fadeBaseHex()}`;
+    }
+    return `#5A${this.fadeBaseHex()}`;
+  }
+
+  private fadeEndColor(): string {
+    const mode: string = this.session.settings.materialStyle;
+    if (mode === 'ultra_thin') {
+      return `#C7${this.fadeBaseHex()}`;
+    }
+    if (mode === 'regular') {
+      return `#F0${this.fadeBaseHex()}`;
+    }
+    if (mode === 'off') {
+      return `#EC${this.fadeBaseHex()}`;
+    }
+    return `#DB${this.fadeBaseHex()}`;
+  }
+
+  private blurRadii(): number[] {
+    const mode: string = this.session.settings.materialStyle;
+    if (mode === 'ultra_thin') {
+      return [2, 5, 9];
+    }
+    if (mode === 'regular') {
+      return [4, 10, 18];
+    }
+    return [3, 7, 13];
   }
 
   build() {
@@ -100,34 +144,58 @@ struct RightSwipeHintWrap {
         }
       })
 
-      Stack({ alignContent: Alignment.End }) {
-        Row()
-          .width(40)
-          .height(this.measuredHeight > 0 ? this.measuredHeight : this.fadeHeightFallback)
-          .hitTestBehavior(HitTestMode.None)
-          .linearGradient({
-            angle: 90,
-            colors: [
-              [this.fadeTransparentColor(), 0.0],
-              [this.fadeOpaqueColor(), 1.0]
-            ]
-          })
+      if (this.session.settings.showSubjectSwipeHint) {
+        Stack({ alignContent: Alignment.End }) {
+          if (this.session.settings.materialStyle !== 'off') {
+            Row()
+              .width(48)
+              .height(this.overlayHeight())
+              .backdropBlur(this.blurRadii()[0])
+              .hitTestBehavior(HitTestMode.None)
 
-        Stack({ alignContent: Alignment.Center }) {
-          SymbolGlyph($r('sys.symbol.triangleshape_fill'))
-            .fontSize(10)
-            .fontColor([$r('app.color.text_tertiary')])
-            .rotate({ angle: 90 })
+            Row()
+              .width(32)
+              .height(this.overlayHeight())
+              .backdropBlur(this.blurRadii()[1])
+              .hitTestBehavior(HitTestMode.None)
+
+            Row()
+              .width(18)
+              .height(this.overlayHeight())
+              .backdropBlur(this.blurRadii()[2])
+              .hitTestBehavior(HitTestMode.None)
+          }
+
+          Row()
+            .width(48)
+            .height(this.overlayHeight())
+            .hitTestBehavior(HitTestMode.None)
+            .linearGradient({
+              angle: 90,
+              colors: [
+                [this.fadeTransparentColor(), 0.0],
+                [this.fadeMidColor(), 0.55],
+                [this.fadeEndColor(), 1.0]
+              ]
+            })
+
+          Stack({ alignContent: Alignment.Center }) {
+            SymbolGlyph($r('sys.symbol.chevron_left'))
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor([$r('app.color.text_secondary')])
+          }
+          .width(36)
+          .height(44)
+          .margin({ right: 4 })
+          .onClick(() => {
+            this.onTrigger();
+          })
         }
-        .width(24)
-        .height(44)
-        .margin({ right: 4 })
-        .onClick(() => {
-          this.onTrigger();
-        })
+        .width(48)
+        .height(this.overlayHeight())
+        .hitTestBehavior(HitTestMode.Transparent)
       }
-      .width(40)
-      .height(this.measuredHeight > 0 ? this.measuredHeight : this.fadeHeightFallback)
     }
     .width('100%')
   }
@@ -324,6 +392,18 @@ struct SubjectDetailPage {
     if (blog.id.length === 0) {
       return;
     }
+    if (this.session.settings.subjectPostOpenMode === 'page') {
+      const param: BlogDetailRouteParam = {
+        blogId: blog.id,
+        titleHint: blog.title,
+        authorHint: blog.authorName,
+        subjectIdHint: this.vm.subject.id,
+        subjectTitleHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
+        webUrl: blog.webUrl
+      };
+      this.navPathStack.pushPathByName(RouteNames.BLOG_DETAIL, param);
+      return;
+    }
     this.readerKind = 'blog';
     this.readerBlog = blog;
     this.showReaderSheet = true;
@@ -331,6 +411,17 @@ struct SubjectDetailPage {
 
   private openDirectTopicSheet(topic: SubjectTopicItem): void {
     if (topic.topicId.length === 0) {
+      return;
+    }
+    if (this.session.settings.subjectPostOpenMode === 'page') {
+      const param: TopicDetailRouteParam = {
+        topicId: topic.topicId,
+        topicType: 'subject',
+        titleHint: topic.title,
+        sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
+        webUrl: topic.webUrl
+      };
+      this.navPathStack.pushPathByName(RouteNames.TOPIC_DETAIL, param);
       return;
     }
     this.readerKind = 'topic';
@@ -793,29 +884,70 @@ struct SubjectDetailPage {
   }
 
   @Builder
+  private buildSheetDestTitle(titleText: string) {
+    Row() {
+      Text(titleText)
+        .fontSize(17)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ right: 60 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
   private buildSheetNavDestination(name: string, param: Object) {
     if (name === 'sheetBlogDetail') {
       NavDestination() {
-        SubjectBlogSheetContent({
-          blogId: (param as ChannelBlogItem).id,
-          titleHint: (param as ChannelBlogItem).title,
-          authorHint: (param as ChannelBlogItem).authorName
+        Column() {
+          SubjectBlogSheetContent({
+            blogId: (param as ChannelBlogItem).id,
+            titleHint: (param as ChannelBlogItem).title,
+            authorHint: (param as ChannelBlogItem).authorName
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.bg_surface'))
+        .border({
+          width: { left: this.session.settings.materialStyle === 'off' ? 1 : 0.5 },
+          color: $r('app.color.border_subtle')
         })
       }
-      .title((param as ChannelBlogItem).title.length > 0 ? (param as ChannelBlogItem).title : '日志详情')
-      .backgroundColor(Color.Transparent)
+      .title(this.buildSheetDestTitle((param as ChannelBlogItem).title.length > 0 ? (param as ChannelBlogItem).title : '日志详情'))
+      .backgroundColor($r('app.color.bg_surface'))
+      .systemTransition(this.session.settings.reduceMotion
+        ? NavigationSystemTransitionType.NONE
+        : NavigationSystemTransitionType.SLIDE_RIGHT)
     } else if (name === 'sheetTopicDetail') {
       NavDestination() {
-        SubjectTopicSheetContent({
-          topicId: (param as SubjectTopicItem).topicId,
-          topicType: 'subject',
-          titleHint: (param as SubjectTopicItem).title,
-          sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
-          webUrl: (param as SubjectTopicItem).webUrl
+        Column() {
+          SubjectTopicSheetContent({
+            topicId: (param as SubjectTopicItem).topicId,
+            topicType: 'subject',
+            titleHint: (param as SubjectTopicItem).title,
+            sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
+            webUrl: (param as SubjectTopicItem).webUrl
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.bg_surface'))
+        .border({
+          width: { left: this.session.settings.materialStyle === 'off' ? 1 : 0.5 },
+          color: $r('app.color.border_subtle')
         })
       }
-      .title((param as SubjectTopicItem).title.length > 0 ? (param as SubjectTopicItem).title : '帖子详情')
-      .backgroundColor(Color.Transparent)
+      .title(this.buildSheetDestTitle((param as SubjectTopicItem).title.length > 0 ? (param as SubjectTopicItem).title : '帖子详情'))
+      .backgroundColor($r('app.color.bg_surface'))
+      .systemTransition(this.session.settings.reduceMotion
+        ? NavigationSystemTransitionType.NONE
+        : NavigationSystemTransitionType.SLIDE_RIGHT)
     }
   }
 
@@ -864,6 +996,7 @@ struct SubjectDetailPage {
         }
         .width('100%')
         .height('100%')
+        .backgroundColor($r('app.color.bg_canvas'))
         .cachedCount(6, true)
         .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
         .scrollBar(BarState.Off)
@@ -876,7 +1009,8 @@ struct SubjectDetailPage {
       .hideBackButton(true)
       .title(this.detailSheetTitle())
       .navDestination(this.buildSheetNavDestination)
-      .backgroundColor(Color.Transparent)
+      .backgroundColor($r('app.color.bg_canvas'))
+      .clip(true)
     } else if (this.activeDetailSheetKey === 'topics') {
       Navigation(this.sheetNavStack) {
         List({ space: 0 }) {
@@ -897,6 +1031,7 @@ struct SubjectDetailPage {
         }
         .width('100%')
         .height('100%')
+        .backgroundColor($r('app.color.bg_canvas'))
         .cachedCount(6, true)
         .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
         .scrollBar(BarState.Off)
@@ -909,7 +1044,8 @@ struct SubjectDetailPage {
       .hideBackButton(true)
       .title(this.detailSheetTitle())
       .navDestination(this.buildSheetNavDestination)
-      .backgroundColor(Color.Transparent)
+      .backgroundColor($r('app.color.bg_canvas'))
+      .clip(true)
     } else if (this.activeDetailSheetKey === 'summary') {
       List({ space: 0 }) {
         if (this.vm.subject.infobox.length === 0) {
@@ -1246,7 +1382,7 @@ struct SubjectDetailPage {
             }, (ep: EpisodeItem) => `dep_${ep.id}_${ep.userStatus}`)
           }
           .width('100%')
-          .padding({ left: this.pageMargin(), right: this.pageMargin() + 18 })
+          .padding({ left: this.pageMargin(), right: this.pageMargin() })
         }
       }
     }
@@ -1333,13 +1469,13 @@ struct SubjectDetailPage {
                 .fontColor($r('app.color.text_secondary'))
                 .lineHeight(22)
                 .width('100%')
-                .maxLines(this.vm.summaryExpanded ? 80 : 5)
+                .maxLines(this.vm.summaryExpanded ? 80 : this.session.settings.subjectSummaryLines)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             .width('100%')
             .padding({
               left: this.pageMargin(),
-              right: this.pageMargin() + 18,
+              right: this.pageMargin(),
               top: DesignTokens.SPACE_XS,
               bottom: this.vm.summaryExpanded ? DesignTokens.SPACE_XS : DesignTokens.SPACE_SM
             })
@@ -1354,6 +1490,7 @@ struct SubjectDetailPage {
 
         FadeExpandToggle({
           expanded: this.vm.summaryExpanded,
+          reduceMotion: this.session.settings.reduceMotion,
           onToggle: () => {
             this.vm.toggleSummary();
           }
@@ -1756,7 +1893,7 @@ struct SubjectDetailPage {
             Blank()
           }
           if (blog.timeText.length > 0) {
-            Text(blog.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(blog.timeText, this.session.settings.timeDisplayMode))
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
               .flexShrink(0)
@@ -1777,7 +1914,7 @@ struct SubjectDetailPage {
     .width('100%')
     .padding({
       left: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
-      right: insideSheetNav ? DesignTokens.SPACE_XL : (this.pageMargin() + 18),
+      right: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
       top: DesignTokens.SPACE_MD_SM,
       bottom: DesignTokens.SPACE_MD_SM
     })
@@ -1809,22 +1946,26 @@ struct SubjectDetailPage {
             }
           }) {
             Column({ space: 0 }) {
-              ForEach(this.vm.blogs.slice(0, 3), (blog: ChannelBlogItem, idx: number) => {
-                Column() {
-                  this.buildBlogRow(blog, 2, false)
-                  if (idx < Math.min(this.vm.blogs.length, 3) - 1) {
-                    Divider()
-                      .strokeWidth(0.5)
-                      .color($r('app.color.border_subtle'))
-                      .margin({ left: this.pageMargin(), right: this.pageMargin() })
+              ForEach(
+                this.vm.blogs.slice(0, this.session.settings.subjectBlogPreviewCount),
+                (blog: ChannelBlogItem, idx: number) => {
+                  Column() {
+                    this.buildBlogRow(blog, 2, false)
+                    if (idx < Math.min(this.vm.blogs.length, this.session.settings.subjectBlogPreviewCount) - 1) {
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color($r('app.color.border_subtle'))
+                        .margin({ left: this.pageMargin(), right: this.pageMargin() })
+                    }
                   }
-                }
-              }, (blog: ChannelBlogItem) => `sb_${blog.id}`)
+                },
+                (blog: ChannelBlogItem) => `sb_${blog.id}`
+              )
             }
             .width('100%')
           }
 
-          if (this.vm.blogs.length > 2) {
+          if (this.vm.blogs.length > Math.max(1, this.session.settings.subjectBlogPreviewCount - 1)) {
             this.buildFadeOverlay()
           }
         }
@@ -1868,7 +2009,7 @@ struct SubjectDetailPage {
             Blank()
           }
           if (topic.timeText.length > 0) {
-            Text(topic.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(topic.timeText, this.session.settings.timeDisplayMode))
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
               .flexShrink(0)
@@ -1892,7 +2033,7 @@ struct SubjectDetailPage {
     .width('100%')
     .padding({
       left: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
-      right: insideSheetNav ? DesignTokens.SPACE_XL : (this.pageMargin() + 18),
+      right: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
       top: DesignTokens.SPACE_MD_SM,
       bottom: DesignTokens.SPACE_MD_SM
     })
@@ -1923,22 +2064,26 @@ struct SubjectDetailPage {
             }
           }) {
             Column({ space: 0 }) {
-              ForEach(this.vm.topics.slice(0, 4), (topic: SubjectTopicItem, idx: number) => {
-                Column() {
-                  this.buildTopicRow(topic, false)
-                  if (idx < Math.min(this.vm.topics.length, 4) - 1) {
-                    Divider()
-                      .strokeWidth(0.5)
-                      .color($r('app.color.border_subtle'))
-                      .margin({ left: this.pageMargin(), right: this.pageMargin() })
+              ForEach(
+                this.vm.topics.slice(0, this.session.settings.subjectTopicPreviewCount),
+                (topic: SubjectTopicItem, idx: number) => {
+                  Column() {
+                    this.buildTopicRow(topic, false)
+                    if (idx < Math.min(this.vm.topics.length, this.session.settings.subjectTopicPreviewCount) - 1) {
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color($r('app.color.border_subtle'))
+                        .margin({ left: this.pageMargin(), right: this.pageMargin() })
+                    }
                   }
-                }
-              }, (topic: SubjectTopicItem) => `st_${topic.topicId}`)
+                },
+                (topic: SubjectTopicItem) => `st_${topic.topicId}`
+              )
             }
             .width('100%')
           }
 
-          if (this.vm.topics.length > 3) {
+          if (this.vm.topics.length > Math.max(1, this.session.settings.subjectTopicPreviewCount - 1)) {
             this.buildFadeOverlay()
           }
         }
@@ -2006,7 +2151,7 @@ struct SubjectDetailPage {
           }
 
           if (cmt.timeText.length > 0) {
-            Text(cmt.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(cmt.timeText, this.session.settings.timeDisplayMode))
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
               .flexShrink(0)
@@ -2027,7 +2172,7 @@ struct SubjectDetailPage {
     .width('100%')
     .padding({
       left: this.pageMargin(),
-      right: this.pageMargin() + 18,
+      right: this.pageMargin(),
       top: DesignTokens.SPACE_MD_SM,
       bottom: DesignTokens.SPACE_MD_SM
     })
@@ -2052,22 +2197,26 @@ struct SubjectDetailPage {
             }
           }) {
             Column({ space: 0 }) {
-              ForEach(this.vm.comments.slice(0, 4), (cmt: SubjectCommentItem, idx: number) => {
-                Column() {
-                  this.buildCommentRow(cmt, false)
-                  if (idx < Math.min(this.vm.comments.length, 4) - 1) {
-                    Divider()
-                      .strokeWidth(0.5)
-                      .color($r('app.color.border_subtle'))
-                      .margin({ left: this.pageMargin(), right: this.pageMargin() })
+              ForEach(
+                this.vm.comments.slice(0, this.session.settings.subjectCommentPreviewCount),
+                (cmt: SubjectCommentItem, idx: number) => {
+                  Column() {
+                    this.buildCommentRow(cmt, false)
+                    if (idx < Math.min(this.vm.comments.length, this.session.settings.subjectCommentPreviewCount) - 1) {
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color($r('app.color.border_subtle'))
+                        .margin({ left: this.pageMargin(), right: this.pageMargin() })
+                    }
                   }
-                }
-              }, (cmt: SubjectCommentItem) => cmt.id)
+                },
+                (cmt: SubjectCommentItem) => cmt.id
+              )
             }
             .width('100%')
           }
 
-          if (this.vm.comments.length > 3) {
+          if (this.vm.comments.length > Math.max(1, this.session.settings.subjectCommentPreviewCount - 1)) {
             this.buildFadeOverlay()
           }
         }
@@ -2089,6 +2238,35 @@ struct SubjectDetailPage {
   }
 
   // ==================== Body Layouts ====================
+
+  private shouldShowOrderedSection(secKey: string): boolean {
+    if (!this.session.settings.isSubjectSectionEnabled(secKey)) {
+      return false;
+    }
+    if (secKey === 'anitabi') {
+      return this.showLandmarksSection();
+    }
+    return true;
+  }
+
+  @Builder
+  private buildOrderedSectionContent(secKey: string) {
+    if (secKey === 'characters') {
+      this.buildCharactersSection()
+    } else if (secKey === 'staff') {
+      this.buildStaffSection()
+    } else if (secKey === 'anitabi') {
+      this.buildLandmarksSection()
+    } else if (secKey === 'relations') {
+      this.buildRelationsSection()
+    } else if (secKey === 'blogs') {
+      this.buildBlogsSection()
+    } else if (secKey === 'topics') {
+      this.buildTopicsSection()
+    } else if (secKey === 'comments') {
+      this.buildCommentsSection()
+    }
+  }
 
   @Builder
   private buildSingleColumnBody() {
@@ -2144,63 +2322,18 @@ struct SubjectDetailPage {
         this.buildRatingSection()
       }
 
-      // 7. 角色
-      ListItem() {
-        this.buildSectionDivider()
-      }
-      ListItem() {
-        this.buildCharactersSection()
-      }
-
-      // 8. 制作人员（同角色横向圆形头像列表，紧随角色后）
-      ListItem() {
-        this.buildSectionDivider()
-      }
-      ListItem() {
-        this.buildStaffSection()
-      }
-
-      // 9. 取景地标
-      if (this.showLandmarksSection()) {
-        ListItem() {
-          this.buildSectionDivider()
+      // 7..13 可配置显示与排序板块（角色 / 制作人员 / 取景地标 / 关联 / 日志 / 帖子 / 吐槽）
+      ForEach(this.session.settings.subjectSectionOrder, (secKey: string) => {
+        if (this.shouldShowOrderedSection(secKey)) {
+          ListItem() {
+            Column() {
+              this.buildSectionDivider()
+              this.buildOrderedSectionContent(secKey)
+            }
+            .width('100%')
+          }
         }
-        ListItem() {
-          this.buildLandmarksSection()
-        }
-      }
-
-      // 10. 关联
-      ListItem() {
-        this.buildSectionDivider()
-      }
-      ListItem() {
-        this.buildRelationsSection()
-      }
-
-      // 11. 日志
-      ListItem() {
-        this.buildSectionDivider()
-      }
-      ListItem() {
-        this.buildBlogsSection()
-      }
-
-      // 12. 帖子
-      ListItem() {
-        this.buildSectionDivider()
-      }
-      ListItem() {
-        this.buildTopicsSection()
-      }
-
-      // 13. 吐槽
-      ListItem() {
-        this.buildSectionDivider()
-      }
-      ListItem() {
-        this.buildCommentsSection()
-      }
+      }, (secKey: string) => `sec_s_${secKey}`)
     }
     .width('100%')
     .height('100%')
@@ -2251,7 +2384,7 @@ struct SubjectDetailPage {
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
 
-      // Right column: 章节 + 简介 + 角色 + 制作人员 + 取景地标 + 关联 + 日志 + 帖子 + 吐槽
+      // Right column: 章节 + 简介 + 可配置排序板块
       List({ space: 0, scroller: this.scroller }) {
         ListItem() {
           Column()
@@ -2267,50 +2400,17 @@ struct SubjectDetailPage {
         ListItem() {
           this.buildSummarySection()
         }
-        ListItem() {
-          this.buildSectionDivider()
-        }
-        ListItem() {
-          this.buildCharactersSection()
-        }
-        ListItem() {
-          this.buildSectionDivider()
-        }
-        ListItem() {
-          this.buildStaffSection()
-        }
-        if (this.showLandmarksSection()) {
-          ListItem() {
-            this.buildSectionDivider()
+        ForEach(this.session.settings.subjectSectionOrder, (secKey: string) => {
+          if (this.shouldShowOrderedSection(secKey)) {
+            ListItem() {
+              Column() {
+                this.buildSectionDivider()
+                this.buildOrderedSectionContent(secKey)
+              }
+              .width('100%')
+            }
           }
-          ListItem() {
-            this.buildLandmarksSection()
-          }
-        }
-        ListItem() {
-          this.buildSectionDivider()
-        }
-        ListItem() {
-          this.buildRelationsSection()
-        }
-        ListItem() {
-          this.buildSectionDivider()
-        }
-        ListItem() {
-          this.buildBlogsSection()
-        }
-        ListItem() {
-          this.buildSectionDivider()
-        }
-        ListItem() {
-          this.buildTopicsSection()
-        }
-        ListItem() {
-          this.buildSectionDivider()
-        }
-        ListItem() {
-          this.buildCommentsSection()
-        }
+        }, (secKey: string) => `sec_d_${secKey}`)
       }
       .width('100%')
       .layoutWeight(1)
@@ -2340,7 +2440,7 @@ struct SubjectDetailPage {
         .height('100%')
         .backgroundColor($r('app.color.bg_canvas'))
         .bindSheet($$this.showSectionDetailSheet, this.buildSectionDetailSheet(), {
-          detents: [SheetSize.LARGE, SheetSize.MEDIUM],
+          detents: this.session.sheetDetentOrder(),
           dragBar: true,
           showClose: true,
           title: (this.activeDetailSheetKey === 'blogs' || this.activeDetailSheetKey === 'topics')
@@ -2394,7 +2494,7 @@ struct SubjectDetailPage {
           .height(0)
           .hitTestBehavior(HitTestMode.None)
           .bindSheet($$this.showReaderSheet, this.buildReaderSheet(), {
-            detents: [SheetSize.LARGE, SheetSize.MEDIUM],
+            detents: this.session.sheetDetentOrder(),
             dragBar: true,
             showClose: true,
             title: {
@@ -2433,6 +2533,9 @@ struct SubjectDetailPage {
     .bindToScrollable([this.scroller])
     .withTheme({ enableThemeColorMode: true })
     .backgroundColor($r('app.color.bg_canvas'))
+    .systemTransition(this.session.settings.reduceMotion
+      ? NavigationSystemTransitionType.FADE
+      : NavigationSystemTransitionType.DEFAULT)
     .scale({ x: this.transitionScaleX, y: this.transitionScaleY })
     .translate({ x: this.transitionTx, y: this.transitionTy })
     .borderRadius(this.transitionRadius)

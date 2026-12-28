@@ -243,6 +243,24 @@ export class ImmersiveHelper {
     }
   }
 
+  static shouldSkipBackgroundRefresh(
+    hasCachedData: boolean,
+    wifiOnly: boolean,
+    freshMinutes: number,
+    cacheAgeMinutes: number
+  ): boolean {
+    if (!hasCachedData) {
+      return false;
+    }
+    if (wifiOnly && !ImmersiveHelper.isOnWifiOrUnmetered()) {
+      return true;
+    }
+    if (freshMinutes > 0 && cacheAgeMinutes <= freshMinutes) {
+      return true;
+    }
+    return false;
+  }
+
   static pickImageUrl(large: string, common: string, medium: string, qualityMode: string): string {
     const preferHigh: boolean = qualityMode === 'high' ||
       (qualityMode === 'auto' && ImmersiveHelper.isOnWifiOrUnmetered());

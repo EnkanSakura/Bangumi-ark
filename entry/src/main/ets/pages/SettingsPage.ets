@@ -7,13 +7,15 @@ import {
 } from '@kit.UIDesignKit';
 import { ApiConstants, ChannelMeta, RouteNames, SubjectTypeCode } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
-import { AnimeSwatchItem, ContrastEvaluation, ThemeColorPreset, ThemePalette } from '../common/ThemePalette';
-import { WebDavConfig } from '../model/AppSettings';
+import { ContrastEvaluation, ThemeColorPreset, ThemePalette } from '../common/ThemePalette';
+import { AppSettings, WebDavConfig } from '../model/AppSettings';
 import { HttpClient, PingResult } from '../utils/HttpClient';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
+import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { SyncActionResult, WebDavSyncService } from '../utils/WebDavSyncService';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
+import { BASIC_NAV_CATALOG, BasicNavEntry } from '../views/DiscoverTabView';
 import { BgmNativeSegmentControl } from '../views/components/CommonComponents';
 
 @Builder
@@ -207,10 +209,16 @@ struct SettingsPage {
   // Custom Hex theme color draft
   @Local customHexDraft: string = ThemePalette.DEFAULT_CUSTOM_HEX;
 
+  // Discover basic nav grid editor selection
+  @Local selectedBasicNavKey: string = '';
+
   // Cache stats
   @Local cachedImageCount: number = 0;
   @Local cachedImageKb: number = 0;
   @Local cachedApiCount: number = 0;
+  @Local cachedApiFileCount: number = 0;
+  @Local cachedApiKb: number = 0;
+  @Local cachedSearchCount: number = 0;
 
   // JSON Backup draft
   @Local backupJsonText: string = '';
@@ -250,6 +258,9 @@ struct SettingsPage {
     this.cachedImageCount = ProxyImageLoader.getCacheCount();
     this.cachedImageKb = ProxyImageLoader.getEstimatedCacheKb();
     this.cachedApiCount = HttpClient.getApiCacheCount();
+    this.cachedApiFileCount = ResponseCacheStore.getEntryCount();
+    this.cachedApiKb = ResponseCacheStore.getTotalSizeKb();
+    this.cachedSearchCount = this.session.getSearchHistoryCount();
   }
 
   private showToast(msg: string): void {
@@ -279,13 +290,16 @@ struct SettingsPage {
       return '界面与交互';
     }
     if (this.activeSheetKey === 'language') {
-      return '文字与标题语言';
+      return '文字、阅读与时间';
     }
     if (this.activeSheetKey === 'filter') {
       return 'NSFW 过滤与屏蔽词';
     }
     if (this.activeSheetKey === 'discover') {
       return '发现与频道';
+    }
+    if (this.activeSheetKey === 'subject') {
+      return '条目详情页';
     }
     if (this.activeSheetKey === 'capsule') {
       return '时间胶囊';
@@ -566,10 +580,168 @@ struct SettingsPage {
     this.showToast(`已应用${nameHint}：${norm}`);
   }
 
+  private handleResetCustomHex(): void {
+    this.customHexDraft = this.session.settings.customThemeHex;
+    this.showToast('已重置为当前主题色');
+  }
+
+  private async handleClearFavoriteHex(): Promise<void> {
+    this.session.settings.clearFavoriteColors();
+    await this.session.saveSettings();
+    this.showToast('已清空历史自定义主题色');
+  }
+
   private async handleRemoveFavoriteHex(hex: string): Promise<void> {
     this.session.settings.removeFavoriteColor(hex);
     await this.session.saveSettings();
     this.showToast(`已移除收藏色 ${hex}`);
+  }
+
+  private isCustomHexDirty(): boolean {
+    const evalRes: ContrastEvaluation = this.customContrastEval();
+    if (!evalRes.isValid) {
+      return false;
+    }
+    return evalRes.normalizedHex !== ThemePalette.normalizeHex(this.session.settings.customThemeHex);
+  }
+
+  private findBasicNavEntry(key: string): BasicNavEntry | null {
+    for (let i: number = 0; i < BASIC_NAV_CATALOG.length; i++) {
+      if (BASIC_NAV_CATALOG[i].key === key) {
+        return BASIC_NAV_CATALOG[i];
+      }
+    }
+    return null;
+  }
+
+  private activeBasicNavEntries(): BasicNavEntry[] {
+    const keys: string[] = this.session.settings.activeOrderedBasicNav();
+    const out: BasicNavEntry[] = [];
+    for (let i: number = 0; i < keys.length; i++) {
+      const e: BasicNavEntry | null = this.findBasicNavEntry(keys[i]);
+      if (e !== null) {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  private hiddenBasicNavEntries(): BasicNavEntry[] {
+    const keys: string[] = this.session.settings.hiddenOrderedBasicNav();
+    const out: BasicNavEntry[] = [];
+    for (let i: number = 0; i < keys.length; i++) {
+      const e: BasicNavEntry | null = this.findBasicNavEntry(keys[i]);
+      if (e !== null) {
+        out.push(e);
+      }
+    }
+    return out;
+  }
+
+  private selectedBasicNavIndex(): number {
+    if (this.selectedBasicNavKey.length === 0) {
+      return -1;
+    }
+    return this.session.settings.activeOrderedBasicNav().indexOf(this.selectedBasicNavKey);
+  }
+
+  private basicNavPreviewHeight(): number {
+    const cols: number = this.session.settings.discoverBasicNavColumns === 4 ? 4 : 5;
+    const rows: number = Math.max(1, Math.ceil(this.activeBasicNavEntries().length / cols));
+    return rows * 76 + Math.max(0, rows - 1) * 8;
+  }
+
+  private subjectSectionLabel(key: string): string {
+    if (key === 'characters') {
+      return '角色';
+    }
+    if (key === 'staff') {
+      return '制作人员';
+    }
+    if (key === 'anitabi') {
+      return '取景地标 (Anitabi)';
+    }
+    if (key === 'relations') {
+      return '关联条目';
+    }
+    if (key === 'blogs') {
+      return '日志影评';
+    }
+    if (key === 'topics') {
+      return '讨论帖子';
+    }
+    if (key === 'comments') {
+      return '吐槽短评';
+    }
+    return key;
+  }
+
+  private readerFontIndex(): number {
+    const scales: number[] = [0.9, 1.0, 1.12, 1.25];
+    const idx: number = scales.indexOf(this.session.settings.readerFontScale);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private summaryLinesIndex(): number {
+    const opts: number[] = [3, 5, 8];
+    const idx: number = opts.indexOf(this.session.settings.subjectSummaryLines);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private blogPreviewIndex(): number {
+    const opts: number[] = [2, 3, 5];
+    const idx: number = opts.indexOf(this.session.settings.subjectBlogPreviewCount);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private topicPreviewIndex(): number {
+    const opts: number[] = [2, 4, 6];
+    const idx: number = opts.indexOf(this.session.settings.subjectTopicPreviewCount);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private commentPreviewIndex(): number {
+    const opts: number[] = [2, 4, 6];
+    const idx: number = opts.indexOf(this.session.settings.subjectCommentPreviewCount);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private connectTimeoutIndex(): number {
+    const opts: number[] = [10, 15, 30];
+    const idx: number = opts.indexOf(this.session.settings.connectTimeoutSec);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private readTimeoutIndex(): number {
+    const opts: number[] = [15, 20, 40];
+    const idx: number = opts.indexOf(this.session.settings.readTimeoutSec);
+    return idx >= 0 ? idx : 1;
+  }
+
+  private cacheFreshIndex(): number {
+    const opts: number[] = [0, 15, 60, 360];
+    const idx: number = opts.indexOf(this.session.settings.cacheFreshMinutes);
+    return idx >= 0 ? idx : 0;
+  }
+
+  private subjectDetailSummary(): string {
+    const openMode: string = this.session.settings.subjectPostOpenMode === 'page' ? '独立页' : '半模态';
+    const enabledCount: number = this.session.settings.subjectEnabledSections.length;
+    return `已显 ${enabledCount}/${AppSettings.DEFAULT_SUBJECT_SECTION_KEYS.length} 块 · 帖/志：${openMode}`;
+  }
+
+  private async handleExportSettingsOnly(): Promise<void> {
+    const jsonStr: string = this.session.exportSettingsOnlyJson();
+    this.backupJsonText = jsonStr;
+    const copied: boolean = await WebDavSyncService.copyTextToClipboard(jsonStr);
+    const savedPath: string = WebDavSyncService.saveSandboxBackupFile(jsonStr);
+    if (copied && savedPath.length > 0) {
+      this.showToast('仅设置 JSON 已复制并保存至沙箱（不含进度/Token）');
+    } else if (copied) {
+      this.showToast('仅设置 JSON 已复制到剪贴板');
+    } else {
+      this.showToast('已生成仅设置 JSON，可在下方复制');
+    }
   }
 
   private featuredCountModeIndex(): number {
@@ -787,6 +959,22 @@ struct SettingsPage {
 
       Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
+      // Immersive material moved BEFORE theme color (二.1.A)
+      SettingsSegmentBlock({
+        title: '沉浸光感样式档位',
+        desc: '控制标题栏、底部悬浮页签、右滑模糊浮层与半模态弹窗的系统光感通透度',
+        labels: ['超薄', '轻薄', '标准', '关闭'],
+        selectedIdx: this.materialStyleIndex(),
+        trailingBadge: ImmersiveHelper.isImmersiveSupported() ? '硬件已支持' : '自动兼容',
+        onSelect: (idx: number) => {
+          const styles: string[] = ['ultra_thin', 'thin', 'regular', 'off'];
+          this.session.settings.materialStyle = styles[idx] ?? 'thin';
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
       // Theme Color Picker (Label Row -> Swatch Grid Row)
       Column({ space: 12 }) {
         Column({ space: 3 }) {
@@ -860,14 +1048,25 @@ struct SettingsPage {
 
       Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
-      // Custom Hex Theme Color + WCAG Contrast Checker (strictly separated label / preview / input / action rows)
+      // Unified Custom Hex + Native HdsColorPicker (Draft preview + explicit Confirm/Reset, 二.2.A)
       Column({ space: 10 }) {
         Column({ space: 3 }) {
-          Text('自定义十六进制主题色')
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-          Text('输入 6 位十六进制色值（如 #7B5CE6），实时校验 WCAG 对比度并自动校准深浅模式可读配色')
+          Row({ space: 8 }) {
+            Text('自定义十六进制主题色')
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            if (this.isCustomHexDirty()) {
+              Text('待确认修改')
+                .fontSize(10)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.session.accentStrongColor())
+                .backgroundColor(this.session.accentSoftColor())
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(DesignTokens.RADIUS_PILL)
+            }
+          }
+          Text('通过手输色值或系统原生调色器预览，点击「确认应用主题色」后生效并收藏')
             .fontSize(12)
             .fontColor($r('app.color.text_tertiary'))
             .lineHeight(18)
@@ -936,7 +1135,7 @@ struct SettingsPage {
         TextInput({ placeholder: '输入十六进制色值，如 #7B5CE6', text: this.customHexDraft })
           .width('100%')
           .height(42)
-          .maxLength(7)
+          .maxLength(9)
           .fontSize(14)
           .fontColor($r('app.color.text_primary'))
           .placeholderColor($r('app.color.text_tertiary'))
@@ -946,130 +1145,101 @@ struct SettingsPage {
             this.customHexDraft = val;
           })
 
-        Button('应用自定义主题色', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.EMPHASIZED
-        })
-          .width('100%')
-          .height(40)
-          .fontSize(14)
-          .backgroundColor(this.session.accentColor())
-          .enabled(this.customContrastEval().isValid)
-          .onClick(() => {
-            this.handleApplyCustomHex();
-          })
-
-        // Native API 26 HdsColorPicker entry
-        Column({ space: 10 }) {
-          Row() {
-            Column({ space: 2 }) {
-              Text('系统原生调色器 (HdsColorPicker)')
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text_primary'))
-              Text('支持网格色板、光谱与滑块精细选色')
-                .fontSize(11)
-                .fontColor($r('app.color.text_tertiary'))
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
-
-            HdsColorPicker({
-              initialColor: this.customContrastEval().isValid
-                ? this.customContrastEval().normalizedHex
-                : this.session.settings.customThemeHex,
-              initialFavoriteColors: this.session.settings.favoriteCustomColors.slice(),
-              options: {
-                circleRadius: 16,
-                tabs: [HdsColorPickerTabType.GRID, HdsColorPickerTabType.SPECTRUM, HdsColorPickerTabType.SLIDERS]
-              },
-              onColorSelected: (selected: string) => {
-                const norm: string = ThemePalette.normalizeHex(selected);
-                if (norm.length === 7) {
-                  this.handleQuickPickHex(norm, '调色器色彩');
-                }
-              },
-              onFavoriteColorsUpdate: (favList: Array<string>) => {
-                const next: string[] = [];
-                for (let i: number = 0; i < favList.length && next.length < 12; i++) {
-                  const n: string = ThemePalette.normalizeHex(favList[i]);
-                  if (n.length === 7 && next.indexOf(n) < 0) {
-                    next.push(n);
-                  }
-                }
-                if (next.length > 0) {
-                  this.session.settings.favoriteCustomColors = next;
-                  this.session.saveSettings();
-                }
-              }
-            })
-          }
-          .width('100%')
-          .padding(12)
-          .backgroundColor($r('app.color.bg_surface_muted'))
-          .borderRadius(DesignTokens.RADIUS_SM)
-          .alignItems(VerticalAlign.Center)
-        }
-        .width('100%')
-
-        // Curated Anime Swatches
-        Column({ space: 8 }) {
-          Text('常见二次元色板快捷点选')
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-
-          Grid() {
-            ForEach(ThemePalette.ANIME_SWATCHES, (sw: AnimeSwatchItem) => {
-              GridItem() {
-                Column({ space: 4 }) {
-                  Stack({ alignContent: Alignment.Center }) {
-                    Column()
-                      .width(26)
-                      .height(26)
-                      .borderRadius(13)
-                      .backgroundColor(sw.hex)
-                    if (this.session.settings.themeColorKey === ThemePalette.CUSTOM_KEY &&
-                      this.session.settings.customThemeHex === sw.hex) {
-                      SymbolGlyph($r('sys.symbol.checkmark'))
-                        .fontSize(13)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor([Color.White])
-                    }
-                  }
-                  Text(sw.name)
-                    .fontSize(10)
-                    .fontColor($r('app.color.text_secondary'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .width('100%')
-                .padding({ top: 7, bottom: 7, left: 2, right: 2 })
-                .backgroundColor($r('app.color.bg_surface_muted'))
-                .borderRadius(DesignTokens.RADIUS_XS)
-                .alignItems(HorizontalAlign.Center)
-                .onClick(() => {
-                  this.handleQuickPickHex(sw.hex, sw.name);
-                })
-              }
-            }, (sw: AnimeSwatchItem) => `asw_${sw.hex}`)
-          }
-          .columnsTemplate('1fr 1fr 1fr 1fr')
-          .columnsGap(8)
-          .rowsGap(8)
-          .width('100%')
-          .height(188)
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-
-        // Favorite Custom Hex Colors
-        if (this.session.settings.favoriteCustomColors.length > 0) {
-          Column({ space: 8 }) {
-            Text(`历史自定义色收藏 (${this.session.settings.favoriteCustomColors.length})`)
+        // Native API 26 HdsColorPicker writes to draft only; user clicks Confirm to apply
+        Row() {
+          Column({ space: 2 }) {
+            Text('系统原生调色器 (HdsColorPicker)')
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
+            Text('网格、光谱与滑块选色先进入预览，确认后全局换肤')
+              .fontSize(11)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          HdsColorPicker({
+            initialColor: this.customContrastEval().isValid
+              ? this.customContrastEval().normalizedHex
+              : this.session.settings.customThemeHex,
+            initialFavoriteColors: this.session.settings.favoriteCustomColors.slice(),
+            options: {
+              circleRadius: 16,
+              tabs: [HdsColorPickerTabType.GRID, HdsColorPickerTabType.SPECTRUM, HdsColorPickerTabType.SLIDERS]
+            },
+            onColorSelected: (selected: string) => {
+              const norm: string = ThemePalette.normalizeHex(selected);
+              if (norm.length === 7) {
+                this.customHexDraft = norm;
+              }
+            },
+            onFavoriteColorsUpdate: (favList: Array<string>) => {
+              const next: string[] = [];
+              for (let i: number = 0; i < favList.length && next.length < 12; i++) {
+                const n: string = ThemePalette.normalizeHex(favList[i]);
+                if (n.length === 7 && next.indexOf(n) < 0) {
+                  next.push(n);
+                }
+              }
+              this.session.settings.favoriteCustomColors = next;
+              this.session.saveSettings();
+            }
+          })
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor($r('app.color.bg_surface_muted'))
+        .borderRadius(DesignTokens.RADIUS_SM)
+        .alignItems(VerticalAlign.Center)
+
+        Row({ space: 10 }) {
+          Button('重置为当前', {
+            type: ButtonType.Capsule,
+            buttonStyle: ButtonStyleMode.NORMAL
+          })
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .enabled(this.isCustomHexDirty())
+            .onClick(() => {
+              this.handleResetCustomHex();
+            })
+
+          Button('确认应用主题色', {
+            type: ButtonType.Capsule,
+            buttonStyle: ButtonStyleMode.EMPHASIZED
+          })
+            .layoutWeight(1.5)
+            .height(40)
+            .fontSize(14)
+            .backgroundColor(this.session.accentColor())
+            .enabled(this.customContrastEval().isValid)
+            .onClick(() => {
+              this.handleApplyCustomHex();
+            })
+        }
+        .width('100%')
+
+        // Favorite Custom Hex Colors + Clear All (2c)
+        if (this.session.settings.favoriteCustomColors.length > 0) {
+          Column({ space: 8 }) {
+            Row() {
+              Text(`历史自定义色收藏 (${this.session.settings.favoriteCustomColors.length})`)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+              Blank()
+              Text('一键清空')
+                .fontSize(12)
+                .fontColor('#E5484D')
+                .padding({ left: 8, right: 4, top: 2, bottom: 2 })
+                .onClick(() => {
+                  this.handleClearFavoriteHex();
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
 
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(this.session.settings.favoriteCustomColors, (favHex: string) => {
@@ -1107,21 +1277,6 @@ struct SettingsPage {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-
-      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
-
-      SettingsSegmentBlock({
-        title: '沉浸光感样式档位',
-        desc: '控制标题栏、底部悬浮页签与半模态弹窗的原生系统光感材质通透度',
-        labels: ['超薄', '轻薄', '标准', '关闭'],
-        selectedIdx: this.materialStyleIndex(),
-        trailingBadge: ImmersiveHelper.isImmersiveSupported() ? '硬件已支持' : '自动兼容',
-        onSelect: (idx: number) => {
-          const styles: string[] = ['ultra_thin', 'thin', 'regular', 'off'];
-          this.session.settings.materialStyle = styles[idx] ?? 'thin';
-          this.session.saveSettings();
-        }
-      })
     }
     .width('100%')
   }
@@ -1164,6 +1319,31 @@ struct SettingsPage {
           this.session.saveSettings();
         }
       })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsSegmentBlock({
+        title: '半模态面板默认展开高度',
+        desc: '控制条目详情、日志/帖子阅读器及设置弹窗的初始高度档位',
+        labels: ['大屏展开', '适中高度'],
+        selectedIdx: this.session.settings.defaultSheetDetent === 'medium' ? 1 : 0,
+        onSelect: (idx: number) => {
+          this.session.settings.defaultSheetDetent = idx === 1 ? 'medium' : 'large';
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsToggleBlock({
+        title: '减弱动态效果',
+        desc: '开启后关闭一镜到底卡片展开与弹簧过渡动画，提升低端设备流畅度与无障碍体验',
+        isOn: this.session.settings.reduceMotion,
+        onToggle: (isOn: boolean) => {
+          this.session.settings.reduceMotion = isOn;
+          this.session.saveSettings();
+        }
+      })
     }
     .width('100%')
   }
@@ -1179,6 +1359,33 @@ struct SettingsPage {
         onSelect: (idx: number) => {
           const langs: string[] = ['cn', 'original', 'bilingual'];
           this.session.settings.titleLanguage = langs[idx] ?? 'cn';
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsSegmentBlock({
+        title: '长文阅读字号',
+        desc: '独立调节日志与帖子正文及回复的文字大小，不影响全局列表密度',
+        labels: ['小', '标准', '较大', '大'],
+        selectedIdx: this.readerFontIndex(),
+        onSelect: (idx: number) => {
+          const scales: number[] = [0.9, 1.0, 1.12, 1.25];
+          this.session.settings.readerFontScale = scales[idx] ?? 1.0;
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsSegmentBlock({
+        title: '时间显示格式',
+        desc: '统一控制吐槽、日志、帖子、超展开与时间胶囊的时间展示方式',
+        labels: ['相对时间', '绝对时间'],
+        selectedIdx: this.session.settings.timeDisplayMode === 'absolute' ? 1 : 0,
+        onSelect: (idx: number) => {
+          this.session.settings.timeDisplayMode = idx === 1 ? 'absolute' : 'relative';
           this.session.saveSettings();
         }
       })
@@ -1281,6 +1488,183 @@ struct SettingsPage {
           this.session.saveSettings();
         }
       })
+
+      // Intuitive Basic Function Nav Grid Editor (二.3.B)
+      Column({ space: 10 }) {
+        Column({ space: 3 }) {
+          Row() {
+            Text(`基本功能导航网格 (${this.activeBasicNavEntries().length}/${BASIC_NAV_CATALOG.length})`)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Blank()
+            Text('恢复默认')
+              .fontSize(12)
+              .fontColor(this.session.accentStrongColor())
+              .padding({ left: 8, right: 4, top: 2, bottom: 2 })
+              .onClick(() => {
+                this.session.settings.resetBasicNav();
+                this.selectedBasicNavKey = '';
+                this.session.saveSettings();
+                this.showToast('已恢复默认导航网格');
+              })
+          }
+          .width('100%')
+          Text('点击图标选中后使用左移/右移调整顺序；点击右上角 × 移除（至少保留 1 项）')
+            .fontSize(12)
+            .fontColor($r('app.color.text_tertiary'))
+            .lineHeight(18)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+
+        Grid() {
+          ForEach(this.activeBasicNavEntries(), (entry: BasicNavEntry) => {
+            GridItem() {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Column({ space: 4 }) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    SymbolGlyph(entry.icon)
+                      .fontSize(18)
+                      .fontColor([this.session.accentStrongColor()])
+                  }
+                  .width(34)
+                  .height(34)
+                  .borderRadius(10)
+                  .backgroundColor(this.session.accentSoftColor())
+
+                  Text(entry.label)
+                    .fontSize(11)
+                    .fontWeight(this.selectedBasicNavKey === entry.key ? FontWeight.Bold : FontWeight.Medium)
+                    .fontColor($r('app.color.text_primary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .width('100%')
+                .height(74)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(HorizontalAlign.Center)
+                .backgroundColor(this.selectedBasicNavKey === entry.key
+                  ? this.session.accentSoftColor()
+                  : $r('app.color.bg_surface_muted'))
+                .borderRadius(DesignTokens.RADIUS_SM)
+                .border({
+                  width: this.selectedBasicNavKey === entry.key ? 1.4 : 0,
+                  color: this.session.accentColor()
+                })
+                .onClick(() => {
+                  this.selectedBasicNavKey = this.selectedBasicNavKey === entry.key ? '' : entry.key;
+                })
+
+                if (this.activeBasicNavEntries().length > 1) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    SymbolGlyph($r('sys.symbol.xmark'))
+                      .fontSize(9)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor([Color.White])
+                  }
+                  .width(18)
+                  .height(18)
+                  .borderRadius(9)
+                  .backgroundColor('#C0000000')
+                  .margin({ top: 3, right: 3 })
+                  .onClick(() => {
+                    const removed: boolean = this.session.settings.removeBasicNav(entry.key);
+                    if (removed) {
+                      if (this.selectedBasicNavKey === entry.key) {
+                        this.selectedBasicNavKey = '';
+                      }
+                      this.session.saveSettings();
+                    }
+                  })
+                }
+              }
+              .width('100%')
+              .height(74)
+            }
+          }, (entry: BasicNavEntry) => `enbnav_${entry.key}`)
+        }
+        .columnsTemplate(this.session.settings.discoverBasicNavColumns === 4 ? '1fr 1fr 1fr 1fr' : '1fr 1fr 1fr 1fr 1fr')
+        .columnsGap(8)
+        .rowsGap(8)
+        .width('100%')
+        .height(this.basicNavPreviewHeight())
+
+        if (this.selectedBasicNavIndex() >= 0) {
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.arrow_left'))
+                  .fontSize(13)
+                  .fontColor([$r('app.color.text_primary')])
+                Text('左移')
+                  .fontSize(13)
+                  .fontColor($r('app.color.text_primary'))
+              }
+            }
+            .layoutWeight(1)
+            .height(36)
+            .enabled(this.selectedBasicNavIndex() > 0)
+            .onClick(() => {
+              this.session.settings.moveBasicNav(this.selectedBasicNavKey, -1);
+              this.session.saveSettings();
+            })
+
+            Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+              Row({ space: 4 }) {
+                Text('右移')
+                  .fontSize(13)
+                  .fontColor($r('app.color.text_primary'))
+                SymbolGlyph($r('sys.symbol.arrow_right'))
+                  .fontSize(13)
+                  .fontColor([$r('app.color.text_primary')])
+              }
+            }
+            .layoutWeight(1)
+            .height(36)
+            .enabled(this.selectedBasicNavIndex() < this.activeBasicNavEntries().length - 1)
+            .onClick(() => {
+              this.session.settings.moveBasicNav(this.selectedBasicNavKey, 1);
+              this.session.saveSettings();
+            })
+          }
+          .width('100%')
+        }
+
+        if (this.hiddenBasicNavEntries().length > 0) {
+          Column({ space: 6 }) {
+            Text('未添加的入口（点击添加）')
+              .fontSize(12)
+              .fontColor($r('app.color.text_tertiary'))
+
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(this.hiddenBasicNavEntries(), (entry: BasicNavEntry) => {
+                Row({ space: 5 }) {
+                  SymbolGlyph($r('sys.symbol.plus'))
+                    .fontSize(12)
+                    .fontColor([this.session.accentStrongColor()])
+                  Text(entry.label)
+                    .fontSize(12)
+                    .fontColor($r('app.color.text_primary'))
+                }
+                .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+                .backgroundColor($r('app.color.bg_surface_muted'))
+                .borderRadius(DesignTokens.RADIUS_PILL)
+                .margin({ right: 8, bottom: 8 })
+                .onClick(() => {
+                  this.session.settings.addBasicNav(entry.key);
+                  this.session.saveSettings();
+                })
+              }, (entry: BasicNavEntry) => `hdbnav_${entry.key}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
 
       Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
@@ -1459,6 +1843,164 @@ struct SettingsPage {
   }
 
   @Builder
+  private buildSubjectSheetBody() {
+    Column({ space: 20 }) {
+      SettingsSegmentBlock({
+        title: '简介默认预览行数',
+        desc: '折叠状态下条目简介区最多显示的行数',
+        labels: ['3 行', '5 行', '8 行'],
+        selectedIdx: this.summaryLinesIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [3, 5, 8];
+          this.session.settings.subjectSummaryLines = opts[idx] ?? 5;
+          this.session.saveSettings();
+        }
+      })
+
+      SettingsSegmentBlock({
+        title: '日志默认预览条数',
+        desc: '条目详情页「日志」板块默认展示的影评数量',
+        labels: ['2 条', '3 条', '5 条'],
+        selectedIdx: this.blogPreviewIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [2, 3, 5];
+          this.session.settings.subjectBlogPreviewCount = opts[idx] ?? 3;
+          this.session.saveSettings();
+        }
+      })
+
+      SettingsSegmentBlock({
+        title: '帖子默认预览条数',
+        desc: '条目详情页「帖子」板块默认展示的讨论数量',
+        labels: ['2 条', '4 条', '6 条'],
+        selectedIdx: this.topicPreviewIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [2, 4, 6];
+          this.session.settings.subjectTopicPreviewCount = opts[idx] ?? 4;
+          this.session.saveSettings();
+        }
+      })
+
+      SettingsSegmentBlock({
+        title: '吐槽默认预览条数',
+        desc: '条目详情页「吐槽」板块默认展示的短评数量',
+        labels: ['2 条', '4 条', '6 条'],
+        selectedIdx: this.commentPreviewIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [2, 4, 6];
+          this.session.settings.subjectCommentPreviewCount = opts[idx] ?? 4;
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsSegmentBlock({
+        title: '点击日志 / 帖子打开方式',
+        desc: '选择直接点击条目页内日志或帖子时的阅读容器（左滑仍展开列表面板）',
+        labels: ['半模态面板', '独立页面'],
+        selectedIdx: this.session.settings.subjectPostOpenMode === 'page' ? 1 : 0,
+        onSelect: (idx: number) => {
+          this.session.settings.subjectPostOpenMode = idx === 1 ? 'page' : 'sheet';
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsToggleBlock({
+        title: '显示左滑详情提示浮层',
+        desc: '在章节、简介、日志、帖子与吐槽右侧叠加渐隐模糊与左箭头引导（关闭后仍支持左滑）',
+        isOn: this.session.settings.showSubjectSwipeHint,
+        onToggle: (isOn: boolean) => {
+          this.session.settings.showSubjectSwipeHint = isOn;
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      Column({ space: 10 }) {
+        Column({ space: 3 }) {
+          Row() {
+            Text('板块显示与排序')
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Blank()
+            Text('恢复默认')
+              .fontSize(12)
+              .fontColor(this.session.accentStrongColor())
+              .padding({ left: 8, right: 4, top: 2, bottom: 2 })
+              .onClick(() => {
+                this.session.settings.resetSubjectSections();
+                this.session.saveSettings();
+                this.showToast('已恢复默认板块顺序');
+              })
+          }
+          .width('100%')
+          Text('控制条目详情页下半部各板块的显示开关与上下顺序')
+            .fontSize(12)
+            .fontColor($r('app.color.text_tertiary'))
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+
+        ForEach(this.session.settings.subjectSectionOrder, (secKey: string, idx: number) => {
+          Row({ space: 8 }) {
+            Text(this.subjectSectionLabel(secKey))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+              .layoutWeight(1)
+
+            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+              SymbolGlyph($r('sys.symbol.chevron_up'))
+                .fontSize(14)
+                .fontColor([$r('app.color.text_secondary')])
+            }
+            .width(30)
+            .height(30)
+            .enabled(idx > 0)
+            .onClick(() => {
+              this.session.settings.moveSubjectSection(secKey, -1);
+              this.session.saveSettings();
+            })
+
+            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+              SymbolGlyph($r('sys.symbol.chevron_down'))
+                .fontSize(14)
+                .fontColor([$r('app.color.text_secondary')])
+            }
+            .width(30)
+            .height(30)
+            .enabled(idx < this.session.settings.subjectSectionOrder.length - 1)
+            .onClick(() => {
+              this.session.settings.moveSubjectSection(secKey, 1);
+              this.session.saveSettings();
+            })
+
+            Toggle({ type: ToggleType.Switch, isOn: this.session.settings.isSubjectSectionEnabled(secKey) })
+              .selectedColor(this.session.accentColor())
+              .onChange((isOn: boolean) => {
+                this.session.settings.toggleSubjectSection(secKey, isOn);
+                this.session.saveSettings();
+              })
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .backgroundColor($r('app.color.bg_surface_muted'))
+          .borderRadius(DesignTokens.RADIUS_SM)
+          .alignItems(VerticalAlign.Center)
+        }, (secKey: string) => `ssec_${secKey}`)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+  }
+
+  @Builder
   private buildCapsuleSheetBody() {
     Column({ space: 20 }) {
       SettingsSegmentBlock({
@@ -1527,6 +2069,18 @@ struct SettingsPage {
   @Builder
   private buildStartupSheetBody() {
     Column({ space: 20 }) {
+      SettingsToggleBlock({
+        title: '记忆上次退出时的页签',
+        desc: '开启后冷启动自动回到上次离开时所在的一级栏目，覆盖下方固定默认页签',
+        isOn: this.session.settings.rememberLastTab,
+        onToggle: (isOn: boolean) => {
+          this.session.settings.rememberLastTab = isOn;
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
       SettingsSegmentBlock({
         title: '启动默认进入页签',
         desc: '选择下次冷启动应用时默认打开的一级栏目',
@@ -1613,6 +2167,32 @@ struct SettingsPage {
           this.session.settings.siteDomain = domains[idx] ?? 'bgm.tv';
           this.session.saveSettings();
           this.showToast(`已切换数据源域名为 ${this.session.settings.siteDomain}`);
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      SettingsSegmentBlock({
+        title: '连接超时时间',
+        desc: '控制建立网络连接的最长等待时间（弱网或代理不稳定时可调大）',
+        labels: ['10 秒', '15 秒', '30 秒'],
+        selectedIdx: this.connectTimeoutIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [10, 15, 30];
+          this.session.settings.connectTimeoutSec = opts[idx] ?? 15;
+          this.session.saveSettings();
+        }
+      })
+
+      SettingsSegmentBlock({
+        title: '读取超时时间',
+        desc: '控制等待接口响应与页面正文下载的最长时间',
+        labels: ['15 秒', '20 秒', '40 秒'],
+        selectedIdx: this.readTimeoutIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [15, 20, 40];
+          this.session.settings.readTimeoutSec = opts[idx] ?? 20;
+          this.session.saveSettings();
         }
       })
 
@@ -1711,21 +2291,99 @@ struct SettingsPage {
 
       Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
-      Column({ space: 10 }) {
-        Column({ space: 3 }) {
-          Text('图片与接口缓存')
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-          Text(`当前已缓存图片 ${this.cachedImageCount} 张 (${this.cachedImageKb} KB) · 请求记录 ${this.cachedApiCount} 次`)
-            .fontSize(12)
-            .fontColor($r('app.color.text_tertiary'))
-            .lineHeight(18)
+      SettingsToggleBlock({
+        title: '仅 Wi-Fi 后台静默刷新',
+        desc: '开启后在移动网络下命中本地缓存时跳过后台静默拉取，节省流量',
+        isOn: this.session.settings.wifiOnlySilentRefresh,
+        onToggle: (isOn: boolean) => {
+          this.session.settings.wifiOnlySilentRefresh = isOn;
+          this.session.saveSettings();
+        }
+      })
+
+      SettingsSegmentBlock({
+        title: '缓存新鲜度策略',
+        desc: '在此时间窗口内命中缓存的板块不重复发起后台刷新（手动下拉仍会强制更新）',
+        labels: ['每次刷新', '15 分钟', '1 小时', '6 小时'],
+        selectedIdx: this.cacheFreshIndex(),
+        onSelect: (idx: number) => {
+          const opts: number[] = [0, 15, 60, 360];
+          this.session.settings.cacheFreshMinutes = opts[idx] ?? 0;
+          this.session.saveSettings();
+        }
+      })
+
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+
+      // Granular Cache Management (4b)
+      Column({ space: 12 }) {
+        Text('分项缓存与本地痕迹清理')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+
+        Column({ space: 8 }) {
+          Text(`图片内存缓存：${this.cachedImageCount} 张 (${this.cachedImageKb} KB)`)
+            .fontSize(13)
+            .fontColor($r('app.color.text_secondary'))
+          Button('清理图片缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .width('100%')
+            .height(38)
+            .fontSize(13)
+            .onClick(() => {
+              this.session.clearImageCache();
+              this.refreshCacheStats();
+              this.showToast('已清理图片缓存');
+            })
         }
         .width('100%')
+        .padding(12)
+        .backgroundColor($r('app.color.bg_surface_muted'))
+        .borderRadius(DesignTokens.RADIUS_SM)
         .alignItems(HorizontalAlign.Start)
 
-        Button('一键清理图片与接口缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+        Column({ space: 8 }) {
+          Text(`接口 JSON 缓存：${this.cachedApiFileCount} 份 (${this.cachedApiKb} KB) · 本次会话请求 ${this.cachedApiCount} 次`)
+            .fontSize(13)
+            .fontColor($r('app.color.text_secondary'))
+          Button('清理接口缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .width('100%')
+            .height(38)
+            .fontSize(13)
+            .onClick(() => {
+              this.session.clearApiJsonCache();
+              this.refreshCacheStats();
+              this.showToast('已清理接口 JSON 缓存');
+            })
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor($r('app.color.bg_surface_muted'))
+        .borderRadius(DesignTokens.RADIUS_SM)
+        .alignItems(HorizontalAlign.Start)
+
+        Column({ space: 8 }) {
+          Text(`网页登录 Cookie：${this.session.hasWebCookie ? '已保存（仅向 Bangumi 官方域名携带）' : '未保存'}`)
+            .fontSize(13)
+            .fontColor($r('app.color.text_secondary'))
+          Button('清除网页 Cookie', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .width('100%')
+            .height(38)
+            .fontSize(13)
+            .enabled(this.session.hasWebCookie)
+            .onClick(() => {
+              this.session.clearWebCookie().then(() => {
+                this.showToast('已清除网页登录 Cookie');
+              });
+            })
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor($r('app.color.bg_surface_muted'))
+        .borderRadius(DesignTokens.RADIUS_SM)
+        .alignItems(HorizontalAlign.Start)
+
+        Button('一键清理图片与接口缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
           .width('100%')
           .height(40)
           .fontSize(14)
@@ -1742,7 +2400,7 @@ struct SettingsPage {
 
       SettingsToggleBlock({
         title: '记录本地搜索历史',
-        desc: '关闭后搜索关键词将不再保存到本机',
+        desc: `关闭后搜索关键词将不再保存到本机（当前共 ${this.cachedSearchCount} 条）`,
         isOn: this.session.settings.saveSearchHistory,
         onToggle: (isOn: boolean) => {
           this.session.settings.saveSearchHistory = isOn;
@@ -1756,6 +2414,7 @@ struct SettingsPage {
         .fontSize(14)
         .onClick(() => {
           this.session.clearSearchHistory().then(() => {
+            this.refreshCacheStats();
             this.showToast('搜索历史已清空');
           });
         })
@@ -1937,7 +2596,7 @@ struct SettingsPage {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
 
-        Button('导出 JSON 备份（复制并保存沙箱）', {
+        Button('导出完整 JSON 备份（复制并保存沙箱）', {
           type: ButtonType.Capsule,
           buttonStyle: ButtonStyleMode.EMPHASIZED
         })
@@ -1948,7 +2607,18 @@ struct SettingsPage {
             this.handleExportBackup();
           })
 
-        Button('从 JSON 导入恢复', {
+        Button('仅导出应用设置 JSON（不含进度/凭证）', {
+          type: ButtonType.Capsule,
+          buttonStyle: ButtonStyleMode.NORMAL
+        })
+          .width('100%')
+          .height(40)
+          .fontSize(14)
+          .onClick(() => {
+            this.handleExportSettingsOnly();
+          })
+
+        Button('从 JSON 导入恢复（自动识别格式）', {
           type: ButtonType.Capsule,
           buttonStyle: ButtonStyleMode.NORMAL
         })
@@ -2169,6 +2839,8 @@ struct SettingsPage {
             this.buildFilterSheetBody()
           } else if (this.activeSheetKey === 'discover') {
             this.buildDiscoverSheetBody()
+          } else if (this.activeSheetKey === 'subject') {
+            this.buildSubjectSheetBody()
           } else if (this.activeSheetKey === 'capsule') {
             this.buildCapsuleSheetBody()
           } else if (this.activeSheetKey === 'progress') {
@@ -2194,6 +2866,7 @@ struct SettingsPage {
       }
       .width('100%')
       .layoutWeight(1)
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
     }
@@ -2252,11 +2925,11 @@ struct SettingsPage {
   }
 
   private showAppearanceGroup(): boolean {
-    return this.matchesFilter('外观 深色 浅色 主题色 配色 换肤 沉浸光感 档位 界面 密度 字号 隐藏 触感 震动');
+    return this.matchesFilter('外观 深色 浅色 主题色 配色 换肤 沉浸光感 档位 界面 密度 字号 隐藏 触感 震动 动效 减弱 半模态 高度');
   }
 
   private showLanguageGroup(): boolean {
-    return this.matchesFilter('文字 语言 标题 中文 原名 双语');
+    return this.matchesFilter('文字 语言 标题 中文 原名 双语 阅读 字号 长文 时间 相对 绝对');
   }
 
   private showFilterGroup(): boolean {
@@ -2264,11 +2937,11 @@ struct SettingsPage {
   }
 
   private showModuleGroup(): boolean {
-    return this.matchesFilter('模块 发现 排行 时间胶囊 进度 格子 章节 未放送 超展开 启动 默认 页签');
+    return this.matchesFilter('模块 发现 排行 导航 网格 条目 详情 预览 板块 左滑 时间胶囊 进度 格子 章节 未放送 超展开 启动 默认 记忆 页签');
   }
 
   private showSystemGroup(): boolean {
-    return this.matchesFilter('系统 网络 代理 proxy 域名 bgm.tv 诊断 连通 图片 清晰度 缓存 搜索 历史');
+    return this.matchesFilter('系统 网络 代理 proxy 域名 bgm.tv 超时 诊断 连通 图片 清晰度 缓存 新鲜度 wifi cookie 搜索 历史');
   }
 
   private showAccountGroup(): boolean {
@@ -2338,8 +3011,8 @@ struct SettingsPage {
               Column() {
                 SettingsCategoryRow({
                   iconRes: $r('sys.symbol.textformat'),
-                  title: '条目标题语言',
-                  summary: this.languageSummary(),
+                  title: '文字、阅读与时间',
+                  summary: `${this.languageSummary()} · ${this.session.settings.timeDisplayMode === 'absolute' ? '绝对时间' : '相对时间'}`,
                   onTapRow: () => {
                     this.openSheet('language');
                   }
@@ -2380,13 +3053,24 @@ struct SettingsPage {
           ListItemGroup({ header: this.buildGroupHeader('页面模块') }) {
             ListItem() {
               Column() {
-                if (this.matchesFilter('模块 发现 频道 基本功能 注目 排行 分类')) {
+                if (this.matchesFilter('模块 发现 频道 基本功能 导航 网格 注目 排行 分类')) {
                   SettingsCategoryRow({
                     iconRes: $r('sys.symbol.flame'),
                     title: '发现与频道',
                     summary: this.discoverSummary(),
                     onTapRow: () => {
                       this.openSheet('discover');
+                    }
+                  })
+                  Divider().strokeWidth(0.5).color($r('app.color.border_subtle')).margin({ left: 64, right: 16 })
+                }
+                if (this.matchesFilter('模块 条目 详情 预览 板块 排序 左滑 日志 帖子 吐槽')) {
+                  SettingsCategoryRow({
+                    iconRes: $r('sys.symbol.doc_text'),
+                    title: '条目详情页',
+                    summary: this.subjectDetailSummary(),
+                    onTapRow: () => {
+                      this.openSheet('subject');
                     }
                   })
                   Divider().strokeWidth(0.5).color($r('app.color.border_subtle')).margin({ left: 64, right: 16 })
@@ -2424,11 +3108,13 @@ struct SettingsPage {
                   })
                   Divider().strokeWidth(0.5).color($r('app.color.border_subtle')).margin({ left: 64, right: 16 })
                 }
-                if (this.matchesFilter('模块 启动 默认 页签')) {
+                if (this.matchesFilter('模块 启动 默认 记忆 页签')) {
                   SettingsCategoryRow({
                     iconRes: $r('sys.symbol.star_circle_fill'),
                     title: '启动默认页签',
-                    summary: `冷启动进入：${this.defaultTabSummary()}`,
+                    summary: this.session.settings.rememberLastTab
+                      ? '冷启动记忆上次退出页签'
+                      : `冷启动进入：${this.defaultTabSummary()}`,
                     onTapRow: () => {
                       this.openSheet('startup');
                     }
@@ -2549,7 +3235,7 @@ struct SettingsPage {
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .backgroundColor($r('app.color.bg_canvas'))
       .bindSheet(this.showCategorySheet, this.buildCategorySheetContainer(), {
-        detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+        detents: this.session.sheetDetentOrder(),
         dragBar: true,
         showClose: false,
         systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),

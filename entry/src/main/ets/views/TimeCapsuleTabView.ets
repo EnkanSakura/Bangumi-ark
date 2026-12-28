@@ -1,6 +1,7 @@
 import { DesignTokens } from '../common/DesignTokens';
 import { SubjectItem, TimelineEventItem } from '../model/BangumiModels';
 import { ScrollHideDetector } from '../utils/ImmersiveHelper';
+import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { TimeCapsuleViewModel } from '../viewmodel/TimeCapsuleViewModel';
 import { BgmEmptyView, BgmErrorView, BgmImmersiveRefresh, BgmLoadingView } from './components/CommonComponents';
@@ -63,7 +64,7 @@ export struct TimeCapsuleTabView {
             .layoutWeight(1)
 
           if (evt.timeText.length > 0) {
-            Text(evt.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(evt.timeText, this.session.settings.timeDisplayMode))
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
           }

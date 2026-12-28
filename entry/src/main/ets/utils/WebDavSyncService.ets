@@ -5,7 +5,6 @@ import { fileIo } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppSettings, AppSettingsRaw, WebDavConfig } from '../model/AppSettings';
 import { PreferencesStore, PrefKeys } from './PreferencesStore';
-import { ApiConstants } from '../common/Constants';
 import { HttpClient } from './HttpClient';
 
 export interface BackupPayload {
@@ -36,6 +35,15 @@ export class BackupCodec {
       settings: settings.toRaw(),
       localTracked: localTrackedJson,
       searchHistory: searchHistoryJson
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  static buildSettingsOnlyJson(settings: AppSettings): string {
+    const payload: BackupPayload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: settings.toRaw()
     };
     return JSON.stringify(payload, null, 2);
   }
@@ -176,8 +184,8 @@ export class WebDavSyncService {
         method: http.RequestMethod.PUT,
         header: headers,
         extraData: jsonStr,
-        connectTimeout: ApiConstants.CONNECT_TIMEOUT_MS,
-        readTimeout: ApiConstants.READ_TIMEOUT_MS,
+        connectTimeout: HttpClient.getConnectTimeoutMs(),
+        readTimeout: HttpClient.getReadTimeoutMs(),
         expectDataType: http.HttpDataType.STRING,
         usingProxy: WebDavSyncService.resolveProxy()
       });
@@ -208,8 +216,8 @@ export class WebDavSyncService {
       const res: http.HttpResponse = await client.request(cfg.targetFileUrl(), {
         method: http.RequestMethod.GET,
         header: headers,
-        connectTimeout: ApiConstants.CONNECT_TIMEOUT_MS,
-        readTimeout: ApiConstants.READ_TIMEOUT_MS,
+        connectTimeout: HttpClient.getConnectTimeoutMs(),
+        readTimeout: HttpClient.getReadTimeoutMs(),
         expectDataType: http.HttpDataType.STRING,
         usingProxy: WebDavSyncService.resolveProxy()
       });

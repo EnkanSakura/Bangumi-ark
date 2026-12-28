@@ -5,6 +5,8 @@ import {
   SubjectItem
 } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
+import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { AppSessionStore } from './AppSessionStore';
 
 @ObservedV2
@@ -133,7 +135,17 @@ export class DiscoverViewModel {
     this.hasInitialized = true;
     this.syncChannelOrder();
     this.hydrateFromCache();
-    await Promise.all([this.loadCalendar(), this.loadAllChannels(false)]);
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    const skipCal: boolean = ImmersiveHelper.shouldSkipBackgroundRefresh(
+      this.calendarDays.length > 0,
+      session.settings.wifiOnlySilentRefresh,
+      session.settings.cacheFreshMinutes,
+      ResponseCacheStore.getEntryAgeMinutes('discover_calendar')
+    );
+    await Promise.all([
+      skipCal ? Promise.resolve() : this.loadCalendar(),
+      this.loadAllChannels(false)
+    ]);
   }
 
   async refreshAll(): Promise<void> {
@@ -176,11 +188,18 @@ export class DiscoverViewModel {
   }
 
   async loadAllChannels(force: boolean): Promise<void> {
-    const cookie: string = AppSessionStore.getInstance().webCookie;
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    const cookie: string = session.webCookie;
     const tasks: Promise<void>[] = [];
     for (let i: number = 0; i < this.channelSections.length; i++) {
       const sec: ChannelFeaturedSectionVM = this.channelSections[i];
-      if (force || sec.items.length === 0) {
+      const skip: boolean = !force && ImmersiveHelper.shouldSkipBackgroundRefresh(
+        sec.items.length > 0,
+        session.settings.wifiOnlySilentRefresh,
+        session.settings.cacheFreshMinutes,
+        ResponseCacheStore.getEntryAgeMinutes(`ch_feat_${sec.slug}`)
+      );
+      if (!skip && (force || sec.items.length === 0)) {
         tasks.push(this.loadSingleChannel(sec, cookie));
       }
     }

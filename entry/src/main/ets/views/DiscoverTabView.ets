@@ -15,11 +15,24 @@ import {
 } from './components/CommonComponents';
 import { SubjectPosterCard } from './components/SubjectCard';
 
-interface BasicNavEntry {
+export interface BasicNavEntry {
   key: string;
   label: string;
   icon: Resource;
 }
+
+export const BASIC_NAV_CATALOG: BasicNavEntry[] = [
+  { key: 'rank', label: '排行榜', icon: $r('sys.symbol.ranking') },
+  { key: 'new_season', label: '新番', icon: $r('sys.symbol.calendar') },
+  { key: 'catalog', label: '目录', icon: $r('sys.symbol.folder') },
+  { key: 'yearbook', label: '年鉴', icon: $r('sys.symbol.crown') },
+  { key: 'tags', label: '标签', icon: $r('sys.symbol.bookmark') },
+  { key: 'blog', label: '日志', icon: $r('sys.symbol.doc_text') },
+  { key: 'group', label: '小组', icon: $r('sys.symbol.person_2') },
+  { key: 'search', label: '搜索', icon: $r('sys.symbol.magnifyingglass') },
+  { key: 'rakuen', label: '超展开', icon: $r('sys.symbol.message') },
+  { key: 'timeline', label: '时光机', icon: $r('sys.symbol.clock') }
+];
 
 @ComponentV2
 export struct DiscoverTabView {
@@ -36,18 +49,20 @@ export struct DiscoverTabView {
   private weekdayScroller: Scroller = new Scroller();
   private hasAutoScrolledWeekday: boolean = false;
 
-  private readonly basicNavEntries: BasicNavEntry[] = [
-    { key: 'rank', label: '排行榜', icon: $r('sys.symbol.ranking') },
-    { key: 'new_season', label: '新番', icon: $r('sys.symbol.calendar') },
-    { key: 'catalog', label: '目录', icon: $r('sys.symbol.folder') },
-    { key: 'yearbook', label: '年鉴', icon: $r('sys.symbol.crown') },
-    { key: 'tags', label: '标签', icon: $r('sys.symbol.bookmark') },
-    { key: 'blog', label: '日志', icon: $r('sys.symbol.doc_text') },
-    { key: 'group', label: '小组', icon: $r('sys.symbol.person_2') },
-    { key: 'search', label: '搜索', icon: $r('sys.symbol.magnifyingglass') },
-    { key: 'rakuen', label: '超展开', icon: $r('sys.symbol.message') },
-    { key: 'timeline', label: '时光机', icon: $r('sys.symbol.clock') }
-  ];
+  private activeBasicNavEntries(): BasicNavEntry[] {
+    const keys: string[] = this.session.settings.activeOrderedBasicNav();
+    const out: BasicNavEntry[] = [];
+    for (let i: number = 0; i < keys.length; i++) {
+      const k: string = keys[i];
+      for (let j: number = 0; j < BASIC_NAV_CATALOG.length; j++) {
+        if (BASIC_NAV_CATALOG[j].key === k) {
+          out.push(BASIC_NAV_CATALOG[j]);
+          break;
+        }
+      }
+    }
+    return out;
+  }
 
   aboutToAppear(): void {
     this.vm.ensureLoaded();
@@ -100,7 +115,7 @@ export struct DiscoverTabView {
 
   private navGridHeight(): number {
     const cols: number = this.session.settings.discoverBasicNavColumns === 4 ? 4 : 5;
-    const rows: number = Math.ceil(this.basicNavEntries.length / cols);
+    const rows: number = Math.max(1, Math.ceil(this.activeBasicNavEntries().length / cols));
     return rows * 68 + Math.max(0, rows - 1) * 6;
   }
 
@@ -241,7 +256,7 @@ export struct DiscoverTabView {
       .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
 
       Grid() {
-        ForEach(this.basicNavEntries, (entry: BasicNavEntry) => {
+        ForEach(this.activeBasicNavEntries(), (entry: BasicNavEntry) => {
           GridItem() {
             Column({ space: 6 }) {
               Stack({ alignContent: Alignment.Center }) {

@@ -58,7 +58,9 @@ struct Index {
   private timelineVM: TimelineViewModel = new TimelineViewModel();
 
   aboutToAppear(): void {
-    const startTab: number = this.session.settings.defaultTabIndex;
+    const startTab: number = this.session.settings.rememberLastTab
+      ? this.session.getLastTabIndex()
+      : this.session.settings.defaultTabIndex;
     this.currentTabIndex = startTab >= 0 && startTab <= 4 ? startTab : 0;
     this.loadTabData(this.currentTabIndex);
   }
@@ -185,6 +187,7 @@ struct Index {
 
   private switchTab(index: number): void {
     this.currentTabIndex = index;
+    this.session.saveLastTabIndex(index);
     this.session.setBarsHidden(false);
     if (this.navStack.size() > 0) {
       this.navStack.clear();
@@ -770,7 +773,8 @@ struct Index {
             },
             () => {
               this.isNavInteractive = true;
-            }
+            },
+            this.session.settings.reduceMotion
           );
         })
         .layoutWeight(1)

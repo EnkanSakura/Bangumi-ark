@@ -59,3 +59,6 @@ ehthumbs.db
 
 # 本地 Agent 技能（仅本地保留，不随仓库提交）
 .agents/
+
+# 
+ROUND_CHANGE.md

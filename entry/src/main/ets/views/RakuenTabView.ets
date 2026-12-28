@@ -1,6 +1,7 @@
 import { DesignTokens } from '../common/DesignTokens';
 import { RakuenTopicItem } from '../model/BangumiModels';
 import { ScrollHideDetector } from '../utils/ImmersiveHelper';
+import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { RakuenViewModel } from '../viewmodel/RakuenViewModel';
 import { BgmEmptyView, BgmErrorView, BgmImmersiveRefresh, BgmLoadingView } from './components/CommonComponents';
@@ -99,7 +100,7 @@ export struct RakuenTabView {
           }
 
           if (topic.timeText.length > 0) {
-            Text(topic.timeText)
+            Text(TimeFormatHelper.formatDisplayTime(topic.timeText, this.session.settings.timeDisplayMode))
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
               .maxLines(1)

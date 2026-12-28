@@ -126,32 +126,12 @@ class BangumiCustomTheme implements CustomTheme {
   }
 }
 
-export interface AnimeSwatchItem {
-  name: string;
-  hex: string;
-}
-
 export class ThemePalette {
   static readonly DEFAULT_KEY: string = 'sakura';
   static readonly CUSTOM_KEY: string = 'custom';
   static readonly DEFAULT_CUSTOM_HEX: string = '#7B5CE6';
   private static readonly LIGHT_SURFACE_HEX: string = '#FFFFFF';
   private static readonly DARK_SURFACE_HEX: string = '#1D1E20';
-
-  static readonly ANIME_SWATCHES: AnimeSwatchItem[] = [
-    { name: '樱花萌粉', hex: '#F09199' },
-    { name: '初音苍绿', hex: '#39C5BB' },
-    { name: '绫波冰蓝', hex: '#5EA9E6' },
-    { name: '雷姆天蓝', hex: '#4A90E2' },
-    { name: '紫罗兰', hex: '#7B5CE6' },
-    { name: '魔法紫', hex: '#9B6BFF' },
-    { name: '狂三绯红', hex: '#D63B5A' },
-    { name: '凉宫星橙', hex: '#F28C28' },
-    { name: '命运琥珀', hex: '#D9822B' },
-    { name: '若草翠绿', hex: '#2CB67D' },
-    { name: '星空靛青', hex: '#4F5BD5' },
-    { name: '茶玫瑰', hex: '#C96A7D' }
-  ];
 
   static readonly PRESETS: ThemeColorPreset[] = [
     new ThemeColorPreset(
@@ -264,6 +244,10 @@ export class ThemePalette {
     let raw: string = input.trim().toUpperCase();
     if (raw.startsWith('#')) {
       raw = raw.substring(1);
+    }
+    if (raw.length === 8) {
+      // Strip leading alpha channel (#AARRGGBB returned by HdsColorPicker)
+      raw = raw.substring(2);
     }
     if (raw.length === 3) {
       raw = `${raw.charAt(0)}${raw.charAt(0)}${raw.charAt(1)}${raw.charAt(1)}${raw.charAt(2)}${raw.charAt(2)}`;

@@ -2,6 +2,7 @@ import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit'
 import { DesignTokens } from '../common/DesignTokens';
 import { TopicDetailRouteParam, TopicReplyItem } from '../model/BangumiModels';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { TopicDetailViewModel } from '../viewmodel/TopicDetailViewModel';
 import { BgmEmptyView, BgmErrorView, BgmSectionLoading } from '../views/components/CommonComponents';
@@ -43,7 +44,9 @@ struct TopicDetailPage {
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
-          Text(this.vm.detail.createdAt.length > 0 ? `#1 · ${this.vm.detail.createdAt}` : '#1 楼主')
+          Text(this.vm.detail.createdAt.length > 0
+            ? `#1 · ${TimeFormatHelper.formatDisplayTime(this.vm.detail.createdAt, this.session.settings.timeDisplayMode)}`
+            : '#1 楼主')
             .fontSize(11)
             .fontColor($r('app.color.text_tertiary'))
         }
@@ -55,9 +58,9 @@ struct TopicDetailPage {
         BgmSectionLoading({ message: '加载话题正文…', minHeight: 72 })
       } else if (this.vm.detail.content.length > 0) {
         Text(this.vm.detail.content)
-          .fontSize(this.session.settings.scaledFont(14))
+          .fontSize(this.session.settings.scaledReaderFont(14))
           .fontColor($r('app.color.text_primary'))
-          .lineHeight(22)
+          .lineHeight(Math.round(this.session.settings.scaledReaderFont(14) * 1.6))
       } else {
         Text(`（该话题主楼无正文或需在 ${this.session.settings.siteDomain} 网页端登录后查看完整内容）`)
           .fontSize(13)
@@ -93,16 +96,16 @@ struct TopicDetailPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
 
-          Text(`${reply.floorText}${reply.timeText.length > 0 ? ` · ${reply.timeText}` : ''}`)
+          Text(`${reply.floorText}${reply.timeText.length > 0 ? ` · ${TimeFormatHelper.formatDisplayTime(reply.timeText, this.session.settings.timeDisplayMode)}` : ''}`)
             .fontSize(11)
             .fontColor($r('app.color.text_tertiary'))
         }
         .width('100%')
 
         Text(reply.content)
-          .fontSize(this.session.settings.scaledFont(reply.isSubReply ? 13 : 14))
+          .fontSize(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14))
           .fontColor($r('app.color.text_secondary'))
-          .lineHeight(21)
+          .lineHeight(Math.round(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14) * 1.55))
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
