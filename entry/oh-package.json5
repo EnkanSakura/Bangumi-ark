@@ -4,6 +4,6 @@
   "description": "Bangumi HarmonyOS entry HAP",
   "main": "",
   "author": "",
-  "license": "MIT",
+  "license": "MITNC-1.1",
   "dependencies": {}
 }

@@ -1,0 +1,32 @@
+﻿# pages
+
+## Overview
+Root navigation container (`Index.ets`) and 19 `router_map.json`-registered `HdsNavDestination` pages covering subject/episode/character/person/topic/blog/catalog/group details, channel aggregation, rankings, new seasons, tag browser, yearbook, search, ArkWeb cookie login, and settings.
+
+## Interface
+- `[Index.ets:Index]` — Private `@Entry @ComponentV2` root shell hosting `HdsNavigation`, `WithTheme`, adaptive `SideRail` (`lg`) vs floating `HdsTabs` (`sm`/`md`), `LongTakeTransitionManager` wiring, 5 tab views, and route dispatchers (`openSubjectDetail`, `openSearch`, `openSettings`, `openChannel`, `openBasicFunction`, `openTopicDetail`, `openCapsuleTarget`, `openWebLogin`, `openEpisodeDiscussion`).
+- `[SubjectDetailPage.ets:SubjectDetailPageBuilder]` — Single-column / dual-pane (`contentWidthVp >= 720`) subject detail page with 9 independent sections, swipe-to-detail hints (`RightSwipeHintWrap`), `LongTakeTarget` enter/exit hooks, and 4 independent `.bindSheet` anchors (section detail, collection editor, episode actions, blog/topic reader).
+- `[SettingsPage.ets:SettingsPageBuilder]` — Searchable overview across 7 `ListItemGroup` sections (`外观`, `文字与语言`, `内容偏好`, `页面模块`, `系统与网络`, `同步与账户`, `关于`) and 15 category `.bindSheet` bodies (theme with `HdsColorPicker`, UI, language/reader, NSFW/keywords, discover/channels, subject detail, capsule, progress, rakuen, startup, network/proxy/diagnostics, media/cache, token/cookie, JSON/WebDAV sync, destructive reset).
+- `[WebLoginPage.ets:WebLoginPageBuilder]` — Embedded ArkWeb login page targeting `${webBaseUrl()}/login` with manual cookie sync and clear controls.
+- Browse/list destinations (all export `*PageBuilder`): `[ChannelPage.ets:ChannelPageBuilder]`, `[RankListPage.ets:RankListPageBuilder]`, `[NewSeasonPage.ets:NewSeasonPageBuilder]`, `[CatalogListPage.ets:CatalogListPageBuilder]`, `[CatalogDetailPage.ets:CatalogDetailPageBuilder]`, `[YearbookPage.ets:YearbookPageBuilder]`, `[TagBrowserPage.ets:TagBrowserPageBuilder]`, `[BlogListPage.ets:BlogListPageBuilder]`, `[GroupListPage.ets:GroupListPageBuilder]`, `[GroupDetailPage.ets:GroupDetailPageBuilder]`, `[SearchPage.ets:SearchPageBuilder]`.
+- Reading/entity destinations (all export `*PageBuilder`): `[BlogDetailPage.ets:BlogDetailPageBuilder]`, `[TopicDetailPage.ets:TopicDetailPageBuilder]`, `[EpisodeDetailPage.ets:EpisodeDetailPageBuilder]`, `[CharacterDetailPage.ets:CharacterDetailPageBuilder]`, `[PersonDetailPage.ets:PersonDetailPageBuilder]`.
+
+## Invariants
+- `[Index.ets:showSideRail]` — Renders `SideRail` (`168 + leftAvoidWidth`) only when `!session.hasBottomTabBar() && navStackDepth === 0`; tracks `navStackDepth` via both `navStack.setInterception` (`willShow`/`didShow`) and `HdsNavigation.onNavBarStateChange`, calling `resetTitleBarAndBars()` when popping back to root or changing `windowBreakpoint`.
+- `[Index.ets:shouldEnableDynamicHide]` — Disables `dynamicHideTitleBar` on Tab 4 (`Timeline`) and during the 80ms `titleBarResetPulse`; binds `hideTitleArea` and `hideBottomBuilder` to `autoHideBarsOnScroll` with `hideStatusBar: false`, `HideMode.SCROLL_UP`, `hideOffset: 0`, `hideRatio: 1.0`.
+- `[WebLoginPage.ets:Web]` — Never enables `setWebDebuggingAccess`; sets `mixedMode(MixedMode.None)`; syncs cookies manually only for `session.settings.webBaseUrl()` without logging cookie values.
+- `[SubjectDetailPage.ets:buildOverlaySheetOptions]` — Forces `dragBar: false, showClose: false, width: 440` with custom safe-area header for `SheetType.SIDE`, and `dragBar: true, showClose: true` with `sheetDetentOrder()` otherwise; keeps 4 separate 0×0 sibling `Column` anchors for independent `.bindSheet` modals; `runLongTakeEnter`/`Exit` always reset transition state and invoke `onComplete()`.
+- `[SettingsPage.ets:SettingsToggleBlock]` / `SettingsSegmentBlock` — Stack labels and descriptions strictly above interactive controls (`Toggle`, `BgmNativeSegmentControl`, buttons, inputs); custom hex and `HdsColorPicker` edits stay in `customHexDraft` until confirmed; WebDAV buttons disable while `webDavBusy`.
+- Responsive centering across destinations: 11 list/grid pages switch to 2 lanes (`GroupListPage`: 2/3/4 columns) when `isContentWide()` and center to `CONTENT_MAX_WIDTH_GRID` (`1040vp`), 5 reading/entity pages center to `CONTENT_MAX_WIDTH_READ` (`760vp`), and `SettingsPage` centers to `CONTENT_MAX_WIDTH_SETTINGS` (`860vp`), all clamped below by `leftAvoidWidth`/`rightAvoidWidth`.
+- All `HdsNavDestination` pages apply `ImmersiveHelper.buildTitleBarStyle`, `bindToScrollable`, `withTheme({ enableThemeColorMode: true })`, `EdgeEffect.Spring({ alwaysEnabled: true })`, and cache-first loading that preserves existing data on error.
+- Minor known nuances observed in code: `GroupDetailPage` lacks a `BgmImmersiveRefresh` wrapper despite its empty subtitle mentioning pull-to-refresh; `TagBrowserPage` channel switch does not clear `searchText`/`total` and `openSubject` skips `clearPending()` when `cardId` is empty; `YearbookPage` lacks a request-sequence guard across rapid year switches; `RankListPage` omits an empty-state view when loading finishes with 0 items.
+
+## Side Effects
+- `[Index.ets:Index]` — Persists `LAST_TAB_INDEX`, manages `titleBarResetTimer` (`setTimeout`), locks/unlocks `HdsNavigation.enabled` during long-take transitions, updates `LongTakeTransitionManager` host origin and `session.syncContentWidth`, triggers ViewModel refreshes on settings/auth changes, and pushes/clears `navStack`.
+- `[WebLoginPage.ets:WebLoginPage]` — Reads/clears `webview.WebCookieManager` cookies, persists/clears `PrefKeys.WEB_COOKIE` via `AppSessionStore`, loads remote login pages, and shows toasts.
+- `[SettingsPage.ets:SettingsPage]` — Persists settings and WebDAV config, executes token login/logout, runs concurrent `HttpClient.pingUrl` diagnostics, exports/imports JSON backups (clipboard + sandbox file), invokes WebDAV `testConnection`/`uploadBackup`/`downloadBackup`, clears caches/personal data, and triggers haptics/toasts.
+- Browse/detail pages — Read/write `BangumiRepository` cache, execute network calls via ViewModels or `BangumiRepository`, capture card rects in `LongTakeTransitionManager`, open external URLs (`SubjectDetailPage`), trigger haptics/toasts, and push routes onto `navPathStack`.
+
+## Verification
+- Build verification: `hvigorw assembleHap`
+- Static & runtime verification: `trap_scan.mjs`, CodeLinter, and targeted emulator screenshot checks across `sm`/`md`/`lg`, light/dark modes, navigation push/pop, and `.bindSheet` modals.

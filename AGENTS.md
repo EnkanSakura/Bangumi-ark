@@ -3,7 +3,7 @@
 本文件记录本项目经确认必须严格遵守的开发约束。任何功能开发、样式调整、重构与验证均须先核对以下条目：
 
 ## 1. SDK 与技术栈兼容性
-- 工程兼容 HarmonyOS **API 26**（`compatibleSdkVersion: 26.0.0`，`targetSdkVersion: 26.0.1`）。
+- 工程兼容 HarmonyOS **API 26**（`compatibleSdkVersion: 26.0.0`，`targetSdkVersion: 26.0.0`）。
 - 严格使用原生 **ArkTS / ArkUI V2**（`@ComponentV2` / `@ObservedV2` / `@Local` / `@Param` / `@Trace`）与官方 `@kit.UIDesignKit` 控件（`HdsNavigation`、`HdsNavDestination`、`HdsTabs`、`ChipGroupV2`、`CapsuleSegmentButtonV2`、`SubHeaderV2`、`HdsColorPicker` 等）。
 - 禁止混用 V1/V2 状态装饰器，禁止退化为自绘假标题栏或仿原生控件。
 

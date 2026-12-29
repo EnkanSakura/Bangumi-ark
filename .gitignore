@@ -60,5 +60,8 @@ ehthumbs.db
 # 本地 Agent 技能（仅本地保留，不随仓库提交）
 .agents/
 
-# 
+# 修改记录缓存
 ROUND_CHANGE.md
+
+# 图片资源
+.image/
