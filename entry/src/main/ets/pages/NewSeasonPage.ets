@@ -124,6 +124,99 @@ struct NewSeasonPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true);
+  }
+
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
+  @Builder
+  private buildSeasonHeader() {
+    Column() {
+      Column()
+        .width('100%')
+        .height(this.topBarHeight() + 4)
+
+      Column() {
+        Column({ space: 4 }) {
+          BgmNativeChipBar({
+            labels: this.yearLabels(),
+            selectedIndex: Math.max(0, this.years.indexOf(this.selectedYear)),
+            inTitleBar: false,
+            horizontalSpace: 0,
+            verticalPadding: 3,
+            onSelectIndex: (idx: number) => {
+              if (idx >= 0 && idx < this.years.length) {
+                this.selectedYear = this.years[idx];
+                this.loadData(true, false);
+              }
+            }
+          })
+          BgmNativeChipBar({
+            labels: this.sortLabels,
+            selectedIndex: Math.max(0, this.sortKeys.indexOf(this.selectedSort)),
+            inTitleBar: false,
+            horizontalSpace: 0,
+            verticalPadding: 3,
+            onSelectIndex: (idx: number) => {
+              if (idx >= 0 && idx < this.sortKeys.length) {
+                this.selectedSort = this.sortKeys[idx];
+                this.loadData(true, false);
+              }
+            }
+          })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_SETTINGS })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
+      .padding({ bottom: this.session.settings.listSpace() })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private buildLoadMoreFooter() {
+    Column() {
+      if (this.items.length > 0 && (this.isLoadingMore || this.items.length < this.total)) {
+        if (this.isLoadingMore) {
+          LoadingProgress()
+            .width(22)
+            .height(22)
+            .color(this.session.accentColor())
+            .margin({ top: 12, bottom: 16 })
+        } else {
+          Button('加载更多新番', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .height(36)
+            .fontSize(13)
+            .padding({ left: 20, right: 20 })
+            .margin({ top: 10, bottom: 16 })
+            .onClick(() => {
+              this.loadData(false, false);
+            })
+        }
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+
   @Builder
   private buildMonthBar() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -154,112 +247,58 @@ struct NewSeasonPage {
     HdsNavDestination() {
       BgmImmersiveRefresh({
         refreshing: this.isRefreshing,
-        topOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
+        topOffset: this.topBarHeight(),
         onRefresh: () => {
           this.isRefreshing = true;
           this.loadData(true, true);
         }
       }) {
         List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-          ListItem() {
-            Column()
-              .width('100%')
-              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
-          }
-
-          ListItem() {
-            Column({ space: 4 }) {
-              BgmNativeChipBar({
-                labels: this.yearLabels(),
-                selectedIndex: Math.max(0, this.years.indexOf(this.selectedYear)),
-                inTitleBar: false,
-                verticalPadding: 3,
-                onSelectIndex: (idx: number) => {
-                  if (idx >= 0 && idx < this.years.length) {
-                    this.selectedYear = this.years[idx];
-                    this.loadData(true, false);
-                  }
-                }
-              })
-              BgmNativeChipBar({
-                labels: this.sortLabels,
-                selectedIndex: Math.max(0, this.sortKeys.indexOf(this.selectedSort)),
-                inTitleBar: false,
-                verticalPadding: 3,
-                onSelectIndex: (idx: number) => {
-                  if (idx >= 0 && idx < this.sortKeys.length) {
-                    this.selectedSort = this.sortKeys[idx];
-                    this.loadData(true, false);
-                  }
-                }
-              })
-            }
-            .width('100%')
-          }
-
-          if (this.isLoading && this.items.length === 0) {
-            ListItem() {
-              BgmLoadingView({ message: `加载 ${this.selectedYear} 年 ${this.selectedMonth} 月新番…` })
-            }
-          } else if (this.errorMessage.length > 0 && this.items.length === 0) {
-            ListItem() {
-              BgmErrorView({
-                message: this.errorMessage,
-                onRetry: () => {
-                  this.loadData(true, false);
-                }
-              })
-            }
-          } else if (this.items.length === 0) {
-            ListItem() {
-              BgmEmptyView({
-                title: '该季度暂无动画条目',
-                subtitle: '可尝试切换其他年份或季度'
-              })
-            }
-          } else {
-            ForEach(this.items, (item: SubjectItem, idx: number) => {
+          ListItemGroup({
+            header: this.buildSeasonHeader(),
+            footer: this.buildLoadMoreFooter(),
+            space: this.session.settings.listSpace()
+          }) {
+            if (this.isLoading && this.items.length === 0) {
               ListItem() {
-                SubjectRankRow({
-                  subject: item,
-                  displayOrder: idx + 1,
-                  cardIdPrefix: 'ns',
-                  onTapSubject: (s: SubjectItem, cardId: string) => {
-                    this.openSubject(s, cardId);
+                BgmLoadingView({ message: `加载 ${this.selectedYear} 年 ${this.selectedMonth} 月新番…` })
+              }
+            } else if (this.errorMessage.length > 0 && this.items.length === 0) {
+              ListItem() {
+                BgmErrorView({
+                  message: this.errorMessage,
+                  onRetry: () => {
+                    this.loadData(true, false);
                   }
                 })
               }
-              .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-            }, (item: SubjectItem) => `ns_${this.selectedYear}_${this.selectedMonth}_${item.id}`)
-
-            if (this.items.length < this.total) {
+            } else if (this.items.length === 0) {
               ListItem() {
-                Column() {
-                  if (this.isLoadingMore) {
-                    LoadingProgress()
-                      .width(22)
-                      .height(22)
-                      .color(this.session.accentColor())
-                      .margin({ top: 12, bottom: 16 })
-                  } else {
-                    Button('加载更多新番', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                      .height(36)
-                      .fontSize(13)
-                      .padding({ left: 20, right: 20 })
-                      .margin({ top: 10, bottom: 16 })
-                      .onClick(() => {
-                        this.loadData(false, false);
-                      })
-                  }
-                }
-                .width('100%')
-                .alignItems(HorizontalAlign.Center)
+                BgmEmptyView({
+                  title: '该季度暂无动画条目',
+                  subtitle: '可尝试切换其他年份或季度'
+                })
               }
+            } else {
+              ForEach(this.items, (item: SubjectItem, idx: number) => {
+                ListItem() {
+                  SubjectRankRow({
+                    subject: item,
+                    displayOrder: idx + 1,
+                    cardIdPrefix: 'ns',
+                    onTapSubject: (s: SubjectItem, cardId: string) => {
+                      this.openSubject(s, cardId);
+                    }
+                  })
+                }
+              }, (item: SubjectItem) => `ns_${this.selectedYear}_${this.selectedMonth}_${item.id}`)
             }
           }
         }
+        .lanes(this.items.length > 0 && this.session.isContentWide() ? 2 : 1, 12)
         .width('100%')
         .height('100%')
+        .padding({ left: this.leftGridPadding(), right: this.rightGridPadding() })
         .clip(false)
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)

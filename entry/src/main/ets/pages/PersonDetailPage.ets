@@ -74,6 +74,23 @@ struct PersonDetailPage {
     this.navPathStack.pushPathByName(RouteNames.CHARACTER_DETAIL, param);
   }
 
+  private baseReaderSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_READ + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_READ) / 2);
+    }
+    return margin;
+  }
+
+  private leftReaderPadding(): number {
+    return Math.max(this.baseReaderSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightReaderPadding(): number {
+    return Math.max(this.baseReaderSidePadding(), this.session.rightAvoidWidth);
+  }
+
   @Builder
   private buildHeroCard() {
     Row({ space: 14 }) {
@@ -375,8 +392,7 @@ struct PersonDetailPage {
         .height('100%')
         .clip(false)
         .cachedCount(3, true)
-        .constraintSize({ maxWidth: 860 })
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({ left: this.leftReaderPadding(), right: this.rightReaderPadding() })
         .contentStartOffset(8)
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
@@ -384,6 +400,7 @@ struct PersonDetailPage {
       }
       .width('100%')
       .height('100%')
+      .alignItems(HorizontalAlign.Center)
       .backgroundColor($r('app.color.bg_canvas'))
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

@@ -107,20 +107,36 @@ export struct DiscoverTabView {
     return 0;
   }
 
+  private isSingleRowBasicNav(): boolean {
+    return this.session.isContentLarge() ||
+      (this.session.isLargeScreen() && this.session.contentWidthVp >= 680);
+  }
+
+  private navColumnsCount(): number {
+    const activeCount: number = this.activeBasicNavEntries().length;
+    if (this.isSingleRowBasicNav()) {
+      return Math.max(1, activeCount);
+    }
+    return this.session.settings.discoverBasicNavColumns === 4 ? 4 : 5;
+  }
+
   private navColumnsTemplate(): string {
-    return this.session.settings.discoverBasicNavColumns === 4
-      ? '1fr 1fr 1fr 1fr'
-      : '1fr 1fr 1fr 1fr 1fr';
+    const cols: number = this.navColumnsCount();
+    const parts: string[] = [];
+    for (let i: number = 0; i < cols; i++) {
+      parts.push('1fr');
+    }
+    return parts.join(' ');
   }
 
   private navGridHeight(): number {
-    const cols: number = this.session.settings.discoverBasicNavColumns === 4 ? 4 : 5;
+    const cols: number = this.navColumnsCount();
     const rows: number = Math.max(1, Math.ceil(this.activeBasicNavEntries().length / cols));
     return rows * 68 + Math.max(0, rows - 1) * 6;
   }
 
   private visibleFeaturedItems(sec: ChannelFeaturedSectionVM): ChannelFeaturedItem[] {
-    const cap: number = this.session.settings.resolveFeaturedCount(this.session.breakpoint);
+    const cap: number = this.session.settings.resolveFeaturedCount(this.session.contentBreakpoint);
     return sec.items.length > cap ? sec.items.slice(0, cap) : sec.items;
   }
 
@@ -174,8 +190,8 @@ export struct DiscoverTabView {
     .listDirection(Axis.Horizontal)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
-    .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
+    .contentStartOffset(DesignTokens.pageMargin(this.session.contentBreakpoint))
+    .contentEndOffset(DesignTokens.pageMargin(this.session.contentBreakpoint))
     .width('100%')
     .height(38)
   }
@@ -194,7 +210,12 @@ export struct DiscoverTabView {
         Blank()
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 0, bottom: 2 })
+      .padding({
+        left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        right: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        top: 0,
+        bottom: 2
+      })
       .alignItems(VerticalAlign.Bottom)
 
       if (this.vm.calendarDays.length > 0) {
@@ -228,8 +249,8 @@ export struct DiscoverTabView {
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
         .cachedCount(6)
-        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
-        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentStartOffset(DesignTokens.pageMargin(this.session.contentBreakpoint))
+        .contentEndOffset(DesignTokens.pageMargin(this.session.contentBreakpoint))
         .width('100%')
         .height(216)
       }
@@ -253,7 +274,10 @@ export struct DiscoverTabView {
           .fontColor($r('app.color.text_tertiary'))
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+      .padding({
+        left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        right: DesignTokens.pageMargin(this.session.contentBreakpoint)
+      })
 
       Grid() {
         ForEach(this.activeBasicNavEntries(), (entry: BasicNavEntry) => {
@@ -345,7 +369,7 @@ export struct DiscoverTabView {
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
 
-        Text(`近期注目 · 前 ${this.visibleFeaturedItems(sec).length > 0 ? this.visibleFeaturedItems(sec).length : this.session.settings.resolveFeaturedCount(this.session.breakpoint)}`)
+        Text(`近期注目 · 前 ${this.visibleFeaturedItems(sec).length > 0 ? this.visibleFeaturedItems(sec).length : this.session.settings.resolveFeaturedCount(this.session.contentBreakpoint)}`)
           .fontSize(11)
           .fontColor($r('app.color.text_tertiary'))
 
@@ -362,7 +386,12 @@ export struct DiscoverTabView {
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .padding({
+        left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        right: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        top: 4,
+        bottom: 2
+      })
       .id(`ch_hdr_${sec.slug}`)
       .onClick(() => {
         this.onOpenChannel(sec.slug);
@@ -380,7 +409,10 @@ export struct DiscoverTabView {
         }
         .width('100%')
         .height(142)
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({
+          left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+          right: DesignTokens.pageMargin(this.session.contentBreakpoint)
+        })
         .alignItems(VerticalAlign.Center)
       } else if (sec.errorMessage.length > 0 && sec.items.length === 0) {
         Row({ space: 10 }) {
@@ -399,7 +431,12 @@ export struct DiscoverTabView {
             })
         }
         .width('100%')
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 10, bottom: 10 })
+        .padding({
+          left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+          right: DesignTokens.pageMargin(this.session.contentBreakpoint),
+          top: 10,
+          bottom: 10
+        })
       } else {
         List({ space: DesignTokens.SPACE_MD_SM }) {
           ForEach(this.visibleFeaturedItems(sec), (item: ChannelFeaturedItem) => {
@@ -412,8 +449,8 @@ export struct DiscoverTabView {
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
         .cachedCount(6)
-        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
-        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentStartOffset(DesignTokens.pageMargin(this.session.contentBreakpoint))
+        .contentEndOffset(DesignTokens.pageMargin(this.session.contentBreakpoint))
         .width('100%')
         .height(202)
       }
@@ -452,13 +489,13 @@ export struct DiscoverTabView {
           ListItem() {
             this.buildChannelSection(sec)
           }
-        }, (sec: ChannelFeaturedSectionVM) => `ch_sec_${sec.slug}_${this.session.breakpoint}_${this.session.settings.discoverFeaturedCountMode}`)
+        }, (sec: ChannelFeaturedSectionVM) => `ch_sec_${sec.slug}_${this.session.contentBreakpoint}_${this.session.settings.discoverFeaturedCountMode}`)
       }
       .width('100%')
       .height('100%')
       .clip(false)
       .cachedCount(4, true)
-      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
+      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight, this.session.hasBottomTabBar()))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onDidScroll((scrollOffset: number) => {

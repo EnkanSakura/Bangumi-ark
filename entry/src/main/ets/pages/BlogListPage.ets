@@ -75,6 +75,34 @@ struct BlogListPage {
     this.navPathStack.pushPathByName(RouteNames.BLOG_DETAIL, param);
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true);
+  }
+
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
+  @Builder
+  private buildTopSpacer() {
+    Column()
+      .width('100%')
+      .height(this.topBarHeight() + 4)
+  }
+
   @Builder
   private buildChannelBar() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -105,107 +133,108 @@ struct BlogListPage {
     HdsNavDestination() {
       BgmImmersiveRefresh({
         refreshing: this.isRefreshing,
-        topOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
+        topOffset: this.topBarHeight(),
         onRefresh: () => {
           this.isRefreshing = true;
           this.loadData(true);
         }
       }) {
         List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-          ListItem() {
-            Column()
-              .width('100%')
-              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
-          }
-
-          if (this.isLoading && this.items.length === 0) {
-            ListItem() {
-              BgmLoadingView({ message: '加载最新评论日志…' })
-            }
-          } else if (this.errorMessage.length > 0 && this.items.length === 0) {
-            ListItem() {
-              BgmErrorView({
-                message: this.errorMessage,
-                onRetry: () => {
-                  this.loadData(false);
-                }
-              })
-            }
-          } else if (this.items.length === 0) {
-            ListItem() {
-              BgmEmptyView({ title: '暂无日志', subtitle: '下拉刷新重试' })
-            }
-          } else {
-            ForEach(this.items, (blog: ChannelBlogItem) => {
+          ListItemGroup({ header: this.buildTopSpacer(), space: this.session.settings.listSpace() }) {
+            if (this.isLoading && this.items.length === 0) {
               ListItem() {
-                Row({ space: 12 }) {
-                  if (blog.coverUrl.length > 0) {
-                    BgmNetworkImage({
-                      imgUrl: blog.coverUrl,
-                      imgWidth: 66,
-                      imgHeight: 90,
-                      imgRadius: DesignTokens.RADIUS_XS,
-                      fallbackIcon: $r('sys.symbol.doc_text'),
-                      fallbackIconSize: 20
-                    })
+                BgmLoadingView({ message: '加载最新评论日志…' })
+              }
+            } else if (this.errorMessage.length > 0 && this.items.length === 0) {
+              ListItem() {
+                BgmErrorView({
+                  message: this.errorMessage,
+                  onRetry: () => {
+                    this.loadData(false);
                   }
-                  Column({ space: 6 }) {
-                    Text(blog.title)
-                      .fontSize(this.session.settings.scaledFont(15))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.text_primary'))
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    if (blog.summary.length > 0) {
-                      Text(blog.summary)
-                        .fontSize(12)
-                        .fontColor($r('app.color.text_secondary'))
-                        .maxLines(3)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .lineHeight(18)
-                    }
-                    Row({ space: 6 }) {
-                      if (blog.authorName.length > 0) {
-                        Text(blog.authorName)
-                          .fontSize(11)
-                          .fontColor(this.session.accentStrongColor())
-                      }
-                      if (blog.subjectTitle.length > 0) {
-                        Text(`· ${blog.subjectTitle}`)
-                          .fontSize(11)
-                          .fontColor($r('app.color.bgm_blue'))
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .layoutWeight(1)
-                      } else {
-                        Blank()
-                      }
-                      if (blog.replyText.length > 0) {
-                        Text(blog.replyText)
-                          .fontSize(11)
-                          .fontColor($r('app.color.text_tertiary'))
-                      }
-                    }
-                    .width('100%')
-                  }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-                }
-                .width('100%')
-                .padding(this.session.settings.cardPadding())
-                .backgroundColor($r('app.color.bg_surface'))
-                .borderRadius(DesignTokens.RADIUS_MD)
-                .onClick(() => {
-                  this.openBlogDetail(blog);
                 })
               }
-              .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-            }, (blog: ChannelBlogItem) => `blg_${blog.id}`)
+            } else if (this.items.length === 0) {
+              ListItem() {
+                BgmEmptyView({ title: '暂无日志', subtitle: '下拉刷新重试' })
+              }
+            } else {
+              ForEach(this.items, (blog: ChannelBlogItem) => {
+                ListItem() {
+                  Row({ space: 12 }) {
+                    if (blog.coverUrl.length > 0) {
+                      BgmNetworkImage({
+                        imgUrl: blog.coverUrl,
+                        imgWidth: 66,
+                        imgHeight: 90,
+                        imgRadius: DesignTokens.RADIUS_XS,
+                        fallbackIcon: $r('sys.symbol.doc_text'),
+                        fallbackIconSize: 20
+                      })
+                    }
+                    Column({ space: 6 }) {
+                      Text(blog.title)
+                        .fontSize(this.session.settings.scaledFont(15))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.text_primary'))
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (blog.summary.length > 0) {
+                        Text(blog.summary)
+                          .fontSize(12)
+                          .fontColor($r('app.color.text_secondary'))
+                          .maxLines(3)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .lineHeight(18)
+                      }
+                      Row({ space: 6 }) {
+                        if (blog.authorName.length > 0) {
+                          Text(blog.authorName)
+                            .fontSize(11)
+                            .fontColor(this.session.accentStrongColor())
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .constraintSize({ maxWidth: this.session.isContentWide() ? 130 : 100 })
+                        }
+                        if (blog.subjectTitle.length > 0) {
+                          Text(`· ${blog.subjectTitle}`)
+                            .fontSize(11)
+                            .fontColor($r('app.color.bgm_blue'))
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .layoutWeight(1)
+                        } else {
+                          Blank()
+                        }
+                        if (blog.replyText.length > 0) {
+                          Text(blog.replyText)
+                            .fontSize(11)
+                            .fontColor($r('app.color.text_tertiary'))
+                            .maxLines(1)
+                            .flexShrink(0)
+                        }
+                      }
+                      .width('100%')
+                    }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+                  }
+                  .width('100%')
+                  .padding(this.session.settings.cardPadding())
+                  .backgroundColor($r('app.color.bg_surface'))
+                  .borderRadius(DesignTokens.RADIUS_MD)
+                  .onClick(() => {
+                    this.openBlogDetail(blog);
+                  })
+                }
+              }, (blog: ChannelBlogItem) => `blg_${blog.id}`)
+            }
           }
         }
+        .lanes(this.items.length > 0 && this.session.isContentWide() ? 2 : 1, 12)
         .width('100%')
         .height('100%')
-        .constraintSize({ maxWidth: 920 })
+        .padding({ left: this.leftGridPadding(), right: this.rightGridPadding() })
         .clip(false)
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)

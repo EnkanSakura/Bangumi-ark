@@ -118,11 +118,54 @@ struct RankListPage {
     return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true);
   }
 
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
   @Builder
   private buildTopSpacer() {
     Column()
       .width('100%')
       .height(this.topBarHeight() + 4)
+  }
+
+  @Builder
+  private buildLoadMoreFooter() {
+    Column() {
+      if (this.items.length > 0 && (this.isLoadingMore || this.items.length < this.total)) {
+        if (this.isLoadingMore) {
+          LoadingProgress()
+            .width(22)
+            .height(22)
+            .color(this.session.accentColor())
+            .margin({ top: 12, bottom: 16 })
+        } else {
+          Button('加载更多条目', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .height(36)
+            .fontSize(13)
+            .padding({ left: 20, right: 20 })
+            .margin({ top: 10, bottom: 16 })
+            .onClick(() => {
+              this.loadData(false, false);
+            })
+        }
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
   }
 
   @Builder
@@ -162,7 +205,11 @@ struct RankListPage {
         }
       }) {
         List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-          ListItemGroup({ header: this.buildTopSpacer(), space: this.session.settings.listSpace() }) {
+          ListItemGroup({
+            header: this.buildTopSpacer(),
+            footer: this.buildLoadMoreFooter(),
+            space: this.session.settings.listSpace()
+          }) {
             if (this.isLoading && this.items.length === 0) {
               ListItem() {
                 BgmLoadingView({ message: '加载 Bangumi 高分排行榜…' })
@@ -191,35 +238,10 @@ struct RankListPage {
               }, (item: SubjectItem) => `rpg_${this.selectedTypeCode}_${item.id}`)
             }
           }
-
-          if (this.items.length > 0 && (this.isLoadingMore || this.items.length < this.total)) {
-            ListItem() {
-              Column() {
-                if (this.isLoadingMore) {
-                  LoadingProgress()
-                    .width(22)
-                    .height(22)
-                    .color(this.session.accentColor())
-                    .margin({ top: 12, bottom: 16 })
-                } else {
-                  Button('加载更多条目', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                    .height(36)
-                    .fontSize(13)
-                    .padding({ left: 20, right: 20 })
-                    .margin({ top: 10, bottom: 16 })
-                    .onClick(() => {
-                      this.loadData(false, false);
-                    })
-                }
-              }
-              .width('100%')
-              .alignItems(HorizontalAlign.Center)
-            }
-          }
         }
-        .lanes(this.items.length > 0 && this.session.isWideScreen() ? 2 : 1, 12)
+        .lanes(this.items.length > 0 && this.session.isContentWide() ? 2 : 1, 12)
         .clip(false)
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({ left: this.leftGridPadding(), right: this.rightGridPadding() })
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })

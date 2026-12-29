@@ -77,6 +77,120 @@ struct SearchPage {
     return 0;
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true);
+  }
+
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
+  private useTwoLanes(): boolean {
+    return this.vm.hasSearched && this.vm.results.length > 0 && this.session.isContentWide();
+  }
+
+  @Builder
+  private buildSearchHeader() {
+    Column() {
+      Column()
+        .width('100%')
+        .height(this.topBarHeight() + 4)
+
+      Column() {
+        Column({ space: 10 }) {
+          Search({ value: this.vm.keyword, placeholder: '搜索番剧、书籍、游戏…' })
+            .width('100%')
+            .height(40)
+            .searchButton('搜索', {
+              fontSize: 13,
+              fontColor: this.session.accentStrongColor()
+            })
+            .caretStyle({ color: this.session.accentColor() })
+            .cancelButton({ style: CancelButtonStyle.INPUT })
+            .onChange((val: string) => {
+              this.vm.updateKeyword(val);
+            })
+            .onSubmit((val: string) => {
+              this.vm.updateKeyword(val);
+              this.vm.submitSearch(true);
+            })
+
+          if (this.vm.hasSearched && this.vm.results.length > 0) {
+            Column({ space: 8 }) {
+              Row() {
+                Text(`共找到 ${this.vm.totalCount} 条相关结果`)
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
+              }
+              .width('100%')
+
+              BgmNativeSegmentControl({
+                labels: this.optionLabels(this.vm.sortOptions),
+                selectedIndex: this.selectedSortIndex(),
+                onSelectIndex: (idx: number) => {
+                  if (idx >= 0 && idx < this.vm.sortOptions.length) {
+                    this.vm.selectSort(this.vm.sortOptions[idx].key);
+                  }
+                }
+              })
+            }
+            .width('100%')
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
+      .padding({ top: 4, bottom: this.session.settings.listSpace() })
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private buildSearchFooter() {
+    Column() {
+      if (this.vm.hasSearched && this.vm.results.length > 0 && this.vm.hasMore) {
+        if (this.vm.isLoadingMore) {
+          Row({ space: 8 }) {
+            LoadingProgress()
+              .width(20)
+              .height(20)
+              .color(this.session.accentColor())
+            Text('加载更多结果…')
+              .fontSize(12)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+          .padding({ top: 12, bottom: 16 })
+        } else {
+          Button('加载更多结果', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .height(38)
+            .fontSize(13)
+            .padding({ left: 22, right: 22 })
+            .margin({ top: 10, bottom: 16 })
+            .onClick(() => {
+              this.vm.submitSearch(false);
+            })
+        }
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+
   @Builder
   private buildTypeFilterBar() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -105,206 +219,137 @@ struct SearchPage {
   build() {
     HdsNavDestination() {
       List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-        ListItem() {
-          Column()
-            .width('100%')
-            .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
-        }
-
-        ListItem() {
-          Search({ value: this.vm.keyword, placeholder: '输入番剧、书籍、游戏名称…' })
-            .width('100%')
-            .height(40)
-            .searchButton('搜索', {
-              fontSize: 13,
-              fontColor: this.session.accentStrongColor()
-            })
-            .caretStyle({ color: this.session.accentColor() })
-            .cancelButton({ style: CancelButtonStyle.INPUT })
-            .onChange((val: string) => {
-              this.vm.updateKeyword(val);
-            })
-            .onSubmit((val: string) => {
-              this.vm.updateKeyword(val);
-              this.vm.submitSearch(true);
-            })
-        }
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
-
-        if (!this.vm.hasSearched) {
-          ListItem() {
-            Column({ space: 18 }) {
-              Column({ space: 8 }) {
-                Text('排序方式')
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                BgmNativeSegmentControl({
-                  labels: this.optionLabels(this.vm.sortOptions),
-                  selectedIndex: this.selectedSortIndex(),
-                  onSelectIndex: (idx: number) => {
-                    if (idx >= 0 && idx < this.vm.sortOptions.length) {
-                      this.vm.selectSort(this.vm.sortOptions[idx].key);
-                    }
+        ListItemGroup({
+          header: this.buildSearchHeader(),
+          footer: this.buildSearchFooter(),
+          space: this.session.settings.listSpace()
+        }) {
+          if (!this.vm.hasSearched) {
+            ListItem() {
+              Column() {
+                Column({ space: 18 }) {
+                  Column({ space: 8 }) {
+                    Text('排序方式')
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.text_secondary'))
+                      .width('100%')
+                    BgmNativeSegmentControl({
+                      labels: this.optionLabels(this.vm.sortOptions),
+                      selectedIndex: this.selectedSortIndex(),
+                      onSelectIndex: (idx: number) => {
+                        if (idx >= 0 && idx < this.vm.sortOptions.length) {
+                          this.vm.selectSort(this.vm.sortOptions[idx].key);
+                        }
+                      }
+                    })
                   }
-                })
-              }
-              .width('100%')
+                  .width('100%')
 
-              if (this.vm.history.length > 0) {
-                Column({ space: 10 }) {
-                  Row() {
-                    Text('最近搜索')
+                  if (this.vm.history.length > 0) {
+                    Column({ space: 10 }) {
+                      Row() {
+                        Text('最近搜索')
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor($r('app.color.text_primary'))
+                        Blank()
+                        Button('清空', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.TEXTUAL })
+                          .height(28)
+                          .fontSize(12)
+                          .fontColor($r('app.color.text_tertiary'))
+                          .onClick(() => {
+                            this.vm.clearHistory();
+                          })
+                      }
+                      .width('100%')
+
+                      Flex({ wrap: FlexWrap.Wrap }) {
+                        ForEach(this.vm.history, (term: string) => {
+                          Button(term, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                            .height(32)
+                            .fontSize(13)
+                            .margin({ right: 8, bottom: 8 })
+                            .onClick(() => {
+                              this.vm.searchByPreset(term);
+                            })
+                        }, (term: string) => `hist_${term}`)
+                      }
+                      .width('100%')
+                    }
+                    .width('100%')
+                  }
+
+                  Column({ space: 10 }) {
+                    Text('热门条目检索')
                       .fontSize(14)
                       .fontWeight(FontWeight.Bold)
                       .fontColor($r('app.color.text_primary'))
-                    Blank()
-                    Button('清空', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.TEXTUAL })
-                      .height(28)
-                      .fontSize(12)
-                      .fontColor($r('app.color.text_tertiary'))
-                      .onClick(() => {
-                        this.vm.clearHistory();
-                      })
-                  }
-                  .width('100%')
+                      .width('100%')
 
-                  Flex({ wrap: FlexWrap.Wrap }) {
-                    ForEach(this.vm.history, (term: string) => {
-                      Button(term, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                        .height(32)
-                        .fontSize(13)
-                        .margin({ right: 8, bottom: 8 })
-                        .onClick(() => {
-                          this.vm.searchByPreset(term);
-                        })
-                    }, (term: string) => `hist_${term}`)
+                    Flex({ wrap: FlexWrap.Wrap }) {
+                      ForEach(this.vm.hotSuggestions, (word: string) => {
+                        Button(word, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                          .height(32)
+                          .fontSize(13)
+                          .fontColor(this.session.accentStrongColor())
+                          .backgroundColor(this.session.accentSoftColor())
+                          .margin({ right: 8, bottom: 8 })
+                          .onClick(() => {
+                            this.vm.searchByPreset(word);
+                          })
+                      }, (word: string) => `hot_${word}`)
+                    }
+                    .width('100%')
                   }
                   .width('100%')
                 }
                 .width('100%')
-              }
-
-              Column({ space: 10 }) {
-                Text('热门条目检索')
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_primary'))
-                  .width('100%')
-
-                Flex({ wrap: FlexWrap.Wrap }) {
-                  ForEach(this.vm.hotSuggestions, (word: string) => {
-                    Button(word, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                      .height(32)
-                      .fontSize(13)
-                      .fontColor(this.session.accentStrongColor())
-                      .backgroundColor(this.session.accentSoftColor())
-                      .margin({ right: 8, bottom: 8 })
-                      .onClick(() => {
-                        this.vm.searchByPreset(word);
-                      })
-                  }, (word: string) => `hot_${word}`)
-                }
-                .width('100%')
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding({ top: 6 })
-          }
-          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-        } else if (this.vm.isSearching && this.vm.results.length === 0) {
-          ListItem() {
-            BgmLoadingView({ message: '正在检索 Bangumi 条目库…' })
-          }
-        } else if (this.vm.errorMessage.length > 0 && this.vm.results.length === 0) {
-          ListItem() {
-            BgmErrorView({
-              message: this.vm.errorMessage,
-              onRetry: () => {
-                this.vm.submitSearch(true);
-              }
-            })
-          }
-        } else if (this.vm.results.length === 0) {
-          ListItem() {
-            BgmEmptyView({
-              title: '未找到相关条目',
-              subtitle: '可以尝试更短的关键词，或切换条目标签类型'
-            })
-          }
-        } else {
-          ListItem() {
-            Column({ space: 8 }) {
-              Row() {
-                Text(`共找到 ${this.vm.totalCount} 条相关结果`)
-                  .fontSize(12)
-                  .fontColor($r('app.color.text_tertiary'))
-              }
-              .width('100%')
-
-              BgmNativeSegmentControl({
-                labels: this.optionLabels(this.vm.sortOptions),
-                selectedIndex: this.selectedSortIndex(),
-                onSelectIndex: (idx: number) => {
-                  if (idx >= 0 && idx < this.vm.sortOptions.length) {
-                    this.vm.selectSort(this.vm.sortOptions[idx].key);
-                  }
-                }
-              })
-            }
-            .width('100%')
-            .padding({ bottom: 4 })
-          }
-          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-
-          ForEach(this.vm.results, (item: SubjectItem) => {
-            ListItem() {
-              SubjectRankRow({
-                subject: item,
-                cardIdPrefix: 'search',
-                onTapSubject: (s: SubjectItem, cardId: string) => {
-                  this.openSubject(s, cardId);
-                }
-              })
-            }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-          }, (item: SubjectItem) => `sr_${item.id}`)
-
-          if (this.vm.hasMore) {
-            ListItem() {
-              Column() {
-                if (this.vm.isLoadingMore) {
-                  Row({ space: 8 }) {
-                    LoadingProgress()
-                      .width(20)
-                      .height(20)
-                      .color(this.session.accentColor())
-                    Text('加载更多结果…')
-                      .fontSize(12)
-                      .fontColor($r('app.color.text_tertiary'))
-                  }
-                  .padding({ top: 12, bottom: 16 })
-                } else {
-                  Button('加载更多结果', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                    .height(38)
-                    .fontSize(13)
-                    .padding({ left: 22, right: 22 })
-                    .margin({ top: 8, bottom: 16 })
-                    .onClick(() => {
-                      this.vm.submitSearch(false);
-                    })
-                }
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+                .padding({ top: 2 })
               }
               .width('100%')
               .alignItems(HorizontalAlign.Center)
             }
+          } else if (this.vm.isSearching && this.vm.results.length === 0) {
+            ListItem() {
+              BgmLoadingView({ message: '正在检索 Bangumi 条目库…' })
+            }
+          } else if (this.vm.errorMessage.length > 0 && this.vm.results.length === 0) {
+            ListItem() {
+              BgmErrorView({
+                message: this.vm.errorMessage,
+                onRetry: () => {
+                  this.vm.submitSearch(true);
+                }
+              })
+            }
+          } else if (this.vm.results.length === 0) {
+            ListItem() {
+              BgmEmptyView({
+                title: '未找到相关条目',
+                subtitle: '可以尝试更短的关键词，或切换条目标签类型'
+              })
+            }
+          } else {
+            ForEach(this.vm.results, (item: SubjectItem) => {
+              ListItem() {
+                SubjectRankRow({
+                  subject: item,
+                  cardIdPrefix: 'search',
+                  onTapSubject: (s: SubjectItem, cardId: string) => {
+                    this.openSubject(s, cardId);
+                  }
+                })
+              }
+            }, (item: SubjectItem) => `sr_${item.id}`)
           }
         }
       }
+      .lanes(this.useTwoLanes() ? 2 : 1, 12)
       .width('100%')
       .height('100%')
+      .padding({ left: this.leftGridPadding(), right: this.rightGridPadding() })
       .clip(false)
       .cachedCount(3, true)
       .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))

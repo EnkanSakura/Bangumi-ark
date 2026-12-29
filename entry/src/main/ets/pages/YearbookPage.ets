@@ -77,6 +77,23 @@ struct YearbookPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
   @Builder
   private buildYearBar() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -154,7 +171,7 @@ struct YearbookPage {
                     Blank()
                   }
                   .width('100%')
-                  .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+                  .padding({ left: this.leftGridPadding(), right: this.rightGridPadding(), top: 4, bottom: 2 })
                   .alignItems(VerticalAlign.Bottom)
 
                   List({ space: 10 }) {
@@ -201,8 +218,8 @@ struct YearbookPage {
                   .listDirection(Axis.Horizontal)
                   .scrollBar(BarState.Off)
                   .edgeEffect(EdgeEffect.Spring)
-                  .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
-                  .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
+                  .contentStartOffset(this.leftGridPadding())
+                  .contentEndOffset(this.rightGridPadding())
                   .width('100%')
                   .height(190)
                 }

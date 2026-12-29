@@ -84,8 +84,8 @@ export struct BgmNativeChipBar {
         multiple: false,
         chipGroupSpace: new ChipGroupV2Space({
           itemSpace: DesignTokens.SPACE_SM,
-          startSpace: this.horizontalSpace >= 0 ? this.horizontalSpace : DesignTokens.pageMargin(this.session.breakpoint),
-          endSpace: this.horizontalSpace >= 0 ? this.horizontalSpace : DesignTokens.pageMargin(this.session.breakpoint)
+          startSpace: this.horizontalSpace >= 0 ? this.horizontalSpace : DesignTokens.pageMargin(this.session.contentBreakpoint),
+          endSpace: this.horizontalSpace >= 0 ? this.horizontalSpace : DesignTokens.pageMargin(this.session.contentBreakpoint)
         }),
         chipGroupPadding: new ChipGroupV2Padding({
           top: this.verticalPadding,
@@ -208,7 +208,13 @@ export struct BgmImmersiveRefresh {
         refreshing: this.refreshing,
         builder: this.suppressedDefaultSlot()
       }) {
-        this.content()
+        Column() {
+          this.content()
+        }
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .alignItems(HorizontalAlign.Center)
       }
       .refreshOffset(64)
       .pullDownRatio(0.68)
@@ -404,142 +410,157 @@ export struct BgmEpisodeActionSheetContent {
   @Local session: AppSessionStore = AppSessionStore.getInstance();
 
   build() {
-    Column({ space: 14 }) {
-      Row() {
-        Column({ space: 3 }) {
-          Text(`EP.${this.episode.displayNumber()} · ${this.episode.displayTitle(this.session.settings.titleLanguage)}`)
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Row({ space: 8 }) {
-            if (this.subjectTitle.length > 0) {
-              Text(this.subjectTitle)
-                .fontSize(12)
-                .fontColor($r('app.color.text_secondary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ maxWidth: 160 })
+    Scroll() {
+      Column({ space: 14 }) {
+        Row() {
+          Column({ space: 3 }) {
+            Text(`EP.${this.episode.displayNumber()} · ${this.episode.displayTitle(this.session.settings.titleLanguage)}`)
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_primary'))
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+              if (this.subjectTitle.length > 0) {
+                Text(this.subjectTitle)
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_secondary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .constraintSize({ maxWidth: this.session.isContentWide() ? 260 : 160 })
+                  .margin({ right: 8, bottom: 2 })
+              }
+              if (this.episode.airDate.length > 0) {
+                Text(`首播 ${this.episode.airDate}`)
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .margin({ right: 8, bottom: 2 })
+              }
+              if (this.episode.duration.length > 0) {
+                Text(this.episode.duration)
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .margin({ bottom: 2 })
+              }
             }
-            if (this.episode.airDate.length > 0) {
-              Text(`首播 ${this.episode.airDate}`)
-                .fontSize(12)
-                .fontColor($r('app.color.text_tertiary'))
-            }
-            if (this.episode.duration.length > 0) {
-              Text(this.episode.duration)
-                .fontSize(12)
-                .fontColor($r('app.color.text_tertiary'))
-            }
+            .width('100%')
           }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(16)
+              .fontColor([$r('app.color.text_secondary')])
+          }
+          .width(34)
+          .height(34)
+          .onClick(() => {
+            this.onClose();
+          })
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(16)
-            .fontColor([$r('app.color.text_secondary')])
-        }
-        .width(34)
-        .height(34)
-        .onClick(() => {
-          this.onClose();
-        })
-      }
-      .width('100%')
-
-      if (this.episode.desc.length > 0) {
-        Text(this.episode.desc)
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-          .lineHeight(18)
-          .maxLines(3)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .padding(10)
-          .backgroundColor($r('app.color.bg_surface_muted'))
-          .borderRadius(DesignTokens.RADIUS_SM)
-      }
-
-      Button(`看到这里（批量标记至第 ${this.episode.displayNumber()} 话）`, {
-        type: ButtonType.Capsule,
-        buttonStyle: ButtonStyleMode.EMPHASIZED
-      })
         .width('100%')
-        .height(44)
-        .fontSize(14)
-        .fontWeight(FontWeight.Bold)
-        .onClick(() => {
-          this.onWatchUpTo();
+
+        if (this.episode.desc.length > 0) {
+          Text(this.episode.desc)
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+            .lineHeight(18)
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .padding(10)
+            .backgroundColor($r('app.color.bg_surface_muted'))
+            .borderRadius(DesignTokens.RADIUS_SM)
+        }
+
+        Button(`看到这里（批量标记至第 ${this.episode.displayNumber()} 话）`, {
+          type: ButtonType.Capsule,
+          buttonStyle: ButtonStyleMode.EMPHASIZED
         })
-
-      Row({ space: 10 }) {
-        Button('看过', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .layoutWeight(1)
-          .height(40)
+          .width('100%')
+          .height(44)
           .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.ep_watched_text'))
-          .backgroundColor($r('app.color.ep_watched_bg'))
+          .fontWeight(FontWeight.Bold)
           .onClick(() => {
-            this.onSelectStatus(EpisodeStatusCode.WATCHED);
+            this.onWatchUpTo();
           })
 
-        Button('想看', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .layoutWeight(1)
-          .height(40)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.ep_queue_text'))
-          .backgroundColor($r('app.color.ep_queue_bg'))
-          .onClick(() => {
-            this.onSelectStatus(EpisodeStatusCode.WISH);
-          })
+        Row({ space: 10 }) {
+          Button('看过', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.ep_watched_text'))
+            .backgroundColor($r('app.color.ep_watched_bg'))
+            .onClick(() => {
+              this.onSelectStatus(EpisodeStatusCode.WATCHED);
+            })
 
-        Button('抛弃', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .layoutWeight(1)
-          .height(40)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.ep_drop_text'))
-          .backgroundColor($r('app.color.ep_drop_bg'))
-          .onClick(() => {
-            this.onSelectStatus(EpisodeStatusCode.DROPPED);
-          })
-      }
-      .width('100%')
+          Button('想看', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.ep_queue_text'))
+            .backgroundColor($r('app.color.ep_queue_bg'))
+            .onClick(() => {
+              this.onSelectStatus(EpisodeStatusCode.WISH);
+            })
 
-      if (this.showDiscussionAction && this.episode.id > 0) {
-        Button(this.episode.commentCount > 0 ? `查看本话讨论帖 (${this.episode.commentCount} 条吐槽)` : '查看本话讨论帖', {
+          Button('抛弃', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.ep_drop_text'))
+            .backgroundColor($r('app.color.ep_drop_bg'))
+            .onClick(() => {
+              this.onSelectStatus(EpisodeStatusCode.DROPPED);
+            })
+        }
+        .width('100%')
+
+        if (this.showDiscussionAction && this.episode.id > 0) {
+          Button(this.episode.commentCount > 0 ? `查看本话讨论帖 (${this.episode.commentCount} 条吐槽)` : '查看本话讨论帖', {
+            type: ButtonType.Capsule,
+            buttonStyle: ButtonStyleMode.NORMAL
+          })
+            .width('100%')
+            .height(40)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.bgm_blue'))
+            .backgroundColor($r('app.color.bgm_blue_soft'))
+            .onClick(() => {
+              this.onOpenDiscussion();
+            })
+        }
+
+        Button('撤销当前话状态（恢复未看）', {
           type: ButtonType.Capsule,
           buttonStyle: ButtonStyleMode.NORMAL
         })
           .width('100%')
-          .height(40)
+          .height(38)
           .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.bgm_blue'))
-          .backgroundColor($r('app.color.bgm_blue_soft'))
           .onClick(() => {
-            this.onOpenDiscussion();
+            this.onSelectStatus(EpisodeStatusCode.NOT_COLLECTED);
           })
       }
-
-      Button('撤销当前话状态（恢复未看）', {
-        type: ButtonType.Capsule,
-        buttonStyle: ButtonStyleMode.NORMAL
+      .width('100%')
+      .padding({
+        left: 20,
+        right: 20,
+        top: 18,
+        bottom: Math.max(28, this.session.bottomAvoidHeight + 16)
       })
-        .width('100%')
-        .height(38)
-        .fontSize(13)
-        .onClick(() => {
-          this.onSelectStatus(EpisodeStatusCode.NOT_COLLECTED);
-        })
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 18, bottom: 28 })
+    .constraintSize({ maxHeight: '100%' })
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
   }
 }
 
@@ -659,5 +680,28 @@ export struct BgmEmptyView {
     .padding({ top: 48, bottom: 48 })
     .alignItems(HorizontalAlign.Center)
     .justifyContent(FlexAlign.Center)
+  }
+}
+
+@ComponentV2
+export struct BgmAppIcon {
+  @Param iconSize: number = 48;
+  @Param iconRadius: number = 14;
+
+  build() {
+    Stack() {
+      Image($r('app.media.background'))
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Cover)
+      Image($r('app.media.foreground'))
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Cover)
+    }
+    .width(this.iconSize)
+    .height(this.iconSize)
+    .borderRadius(this.iconRadius)
+    .clip(true)
   }
 }

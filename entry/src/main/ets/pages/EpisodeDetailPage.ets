@@ -42,6 +42,23 @@ struct EpisodeDetailPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private baseReaderSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_READ + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_READ) / 2);
+    }
+    return margin;
+  }
+
+  private leftReaderPadding(): number {
+    return Math.max(this.baseReaderSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightReaderPadding(): number {
+    return Math.max(this.baseReaderSidePadding(), this.session.rightAvoidWidth);
+  }
+
   @Builder
   private buildEpisodeHeaderCard() {
     Column({ space: 10 }) {
@@ -82,21 +99,25 @@ struct EpisodeDetailPage {
           .fontColor($r('app.color.text_tertiary'))
       }
 
-      Row({ space: 14 }) {
+      Flex({ wrap: FlexWrap.Wrap }) {
         if (this.vm.episode.airDate.length > 0) {
           Text(`首播 ${this.vm.episode.airDate}`)
             .fontSize(12)
             .fontColor($r('app.color.text_secondary'))
+            .margin({ right: 14, bottom: 2 })
         }
         if (this.vm.episode.duration.length > 0) {
           Text(`时长 ${this.vm.episode.duration}`)
             .fontSize(12)
             .fontColor($r('app.color.text_secondary'))
+            .margin({ right: 14, bottom: 2 })
         }
         Text(`讨论 ${this.vm.replies.length > 0 ? this.vm.replies.length : this.vm.episode.commentCount}`)
           .fontSize(12)
           .fontColor(this.session.accentStrongColor())
+          .margin({ bottom: 2 })
       }
+      .width('100%')
 
       if (this.vm.episode.desc.length > 0) {
         Text(this.vm.episode.desc)
@@ -219,8 +240,7 @@ struct EpisodeDetailPage {
         .height('100%')
         .clip(false)
         .cachedCount(3, true)
-        .constraintSize({ maxWidth: 860 })
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({ left: this.leftReaderPadding(), right: this.rightReaderPadding() })
         .contentStartOffset(8)
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
@@ -228,6 +248,7 @@ struct EpisodeDetailPage {
       }
       .width('100%')
       .height('100%')
+      .alignItems(HorizontalAlign.Center)
       .backgroundColor($r('app.color.bg_canvas'))
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

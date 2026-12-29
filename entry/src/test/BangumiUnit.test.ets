@@ -1,4 +1,5 @@
 import { describe, it, expect } from '@ohos/hypium';
+import BuildProfile from 'BuildProfile';
 import { ApiConstants, CollectionTypeCode, SubjectTypeCode } from '../main/ets/common/Constants';
 import { DesignTokens } from '../main/ets/common/DesignTokens';
 import { ThemePalette } from '../main/ets/common/ThemePalette';
@@ -36,6 +37,7 @@ import { ResponseCacheStore } from '../main/ets/utils/ResponseCacheStore';
 import { TimeFormatHelper } from '../main/ets/utils/TimeFormatHelper';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../main/ets/utils/LongTakeTransition';
 import { BackupCodec, BackupPayload } from '../main/ets/utils/WebDavSyncService';
+import { AppSessionStore } from '../main/ets/viewmodel/AppSessionStore';
 import { SubjectDetailViewModel } from '../main/ets/viewmodel/SubjectDetailViewModel';
 
 export default function bangumiUnitTest() {
@@ -50,15 +52,17 @@ export default function bangumiUnitTest() {
     });
 
     it('globalUserAgentMatchesBangumiSpecAndVersion', 0, () => {
+      const expectedVersion: string = BuildProfile.VERSION_NAME;
       const expectedDefault: string =
-        'enkansakura/Bangumi-ark/0.1.0 (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)';
-      expect(ApiConstants.APP_VERSION).assertEqual('0.1.0');
+        `enkansakura/Bangumi-ark/${expectedVersion} (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)`;
+      expect(ApiConstants.APP_VERSION).assertEqual(expectedVersion);
+      expect(ApiConstants.APP_VERSION_CODE).assertEqual(BuildProfile.VERSION_CODE);
       expect(ApiConstants.USER_AGENT).assertEqual(expectedDefault);
       expect(ApiConstants.buildUserAgent('0.2.0')).assertEqual(
         'enkansakura/Bangumi-ark/0.2.0 (HarmonyOS) (https://github.com/EnkanSakura/Bangumi-ark)'
       );
       expect(ApiConstants.buildUserAgent('   ')).assertEqual(expectedDefault);
-      expect(HttpClient.getAppVersion()).assertEqual('0.1.0');
+      expect(HttpClient.getAppVersion()).assertEqual(expectedVersion);
       expect(HttpClient.getUserAgent()).assertEqual(expectedDefault);
 
       const headers: Record<string, string> = HttpClient.applyUserAgent({
@@ -868,6 +872,119 @@ export default function bangumiUnitTest() {
       expect(relTargets[0].image).assertEqual('https://lain.bgm.tv/pic/user/l/1031952.jpg');
       expect(relTargets[1].slug).assertEqual('646645');
       expect(relTargets[1].image).assertEqual('https://lain.bgm.tv/pic/user/l/646645.jpg');
+    });
+
+    it('sessionResponsiveBreakpointsSheetAndCutoutHelpersWork', 0, () => {
+      const store: AppSessionStore = new AppSessionStore();
+
+      // Portrait phone (sm, tall)
+      store.updateWindowSize(365, 809);
+      expect(store.windowWidthVp).assertEqual(365);
+      expect(store.windowHeightVp).assertEqual(809);
+      expect(store.breakpoint).assertEqual('sm');
+      expect(store.windowBreakpoint).assertEqual('sm');
+      expect(store.heightBreakpoint).assertEqual('lg');
+      expect(store.contentWidthVp).assertEqual(365);
+      expect(store.contentBreakpoint).assertEqual('sm');
+      expect(store.isShortHeight()).assertFalse();
+      expect(store.isContentWide()).assertFalse();
+      expect(store.isContentLarge()).assertFalse();
+      expect(store.hasBottomTabBar()).assertTrue();
+      expect(store.isSubjectDualPane()).assertFalse();
+      expect(store.sheetPreferType(false)).assertEqual(SheetType.BOTTOM);
+      expect(store.sheetPreferType(true)).assertEqual(SheetType.BOTTOM);
+
+      // Foldable md (Mate X8 inner 749x776 -> md width, md height, dual-pane >= 720, bottom tab bar kept)
+      store.updateWindowSize(749, 776);
+      expect(store.windowBreakpoint).assertEqual('md');
+      expect(store.heightBreakpoint).assertEqual('md');
+      expect(store.isShortHeight()).assertFalse();
+      expect(store.isContentWide()).assertTrue();
+      expect(store.isContentLarge()).assertFalse();
+      expect(store.hasBottomTabBar()).assertTrue();
+      expect(store.isSubjectDualPane()).assertTrue();
+      expect(store.sheetPreferType(false)).assertEqual(SheetType.CENTER);
+      expect(store.sheetPreferType(true)).assertEqual(SheetType.CENTER);
+
+      // Foldable md below 720 (Mate XT2 double 683x744 -> single-pane detail)
+      store.updateWindowSize(683, 744);
+      expect(store.windowBreakpoint).assertEqual('md');
+      expect(store.isSubjectDualPane()).assertFalse();
+
+      // Wide short landscape (Pura X Max inner 940x665 -> lg width, sm height, SideRail active, short height)
+      store.updateWindowSize(940, 665);
+      expect(store.windowBreakpoint).assertEqual('lg');
+      expect(store.heightBreakpoint).assertEqual('sm');
+      expect(store.isShortHeight()).assertTrue();
+      expect(store.hasBottomTabBar()).assertFalse();
+      expect(store.isContentLarge()).assertTrue();
+      expect(store.isSubjectDualPane()).assertTrue();
+      expect(store.sheetPreferType(false)).assertEqual(SheetType.CENTER);
+      expect(store.sheetPreferType(true)).assertEqual(SheetType.SIDE);
+
+      // HdsNavigation content area narrowed by 168vp SideRail -> 772vp (contentBreakpoint = md)
+      store.syncContentWidth(772);
+      expect(store.contentWidthVp).assertEqual(772);
+      expect(store.contentBreakpoint).assertEqual('md');
+      expect(store.isContentWide()).assertTrue();
+      expect(store.isContentLarge()).assertFalse();
+      expect(store.sheetPreferType(true)).assertEqual(SheetType.CENTER);
+
+      // Sub-1vp jitter is ignored by syncContentWidth epsilon guard
+      store.syncContentWidth(772.4);
+      expect(store.contentWidthVp).assertEqual(772);
+
+      // Same-width window refresh (e.g. display.on('change')) preserves refined contentWidthVp
+      store.updateWindowSize(940, 665);
+      expect(store.contentWidthVp).assertEqual(772);
+      expect(store.contentBreakpoint).assertEqual('md');
+
+      // Folding back to outer screen resets contentWidthVp & contentBreakpoint from new windowWidthVp
+      store.updateWindowSize(459, 672);
+      expect(store.windowBreakpoint).assertEqual('sm');
+      expect(store.contentWidthVp).assertEqual(459);
+      expect(store.contentBreakpoint).assertEqual('sm');
+      expect(store.hasBottomTabBar()).assertTrue();
+      expect(store.isShortHeight()).assertTrue();
+
+      // Avoid areas & cutout inset math
+      store.updateAvoidAreas(40, 28, 32, 16);
+      expect(store.topAvoidHeight).assertEqual(40);
+      expect(store.bottomAvoidHeight).assertEqual(28);
+      expect(store.leftAvoidWidth).assertEqual(32);
+      expect(store.rightAvoidWidth).assertEqual(16);
+      store.updateAvoidHeights(44, 24);
+      expect(store.topAvoidHeight).assertEqual(44);
+      expect(store.bottomAvoidHeight).assertEqual(24);
+      expect(store.leftAvoidWidth).assertEqual(32);
+      expect(store.rightAvoidWidth).assertEqual(16);
+
+      expect(AppSessionStore.computeCutoutEdgeInsetPx(38, 84, 2832, false)).assertEqual(122);
+      expect(AppSessionStore.computeCutoutEdgeInsetPx(2710, 84, 2832, true)).assertEqual(122);
+      expect(AppSessionStore.computeCutoutEdgeInsetPx(0, 0, 2832, false)).assertEqual(0);
+    });
+
+    it('designTokensMaxWidthTabOffsetAndTransitionGuardsWork', 0, () => {
+      expect(DesignTokens.CONTENT_MAX_WIDTH_READ).assertEqual(760);
+      expect(DesignTokens.CONTENT_MAX_WIDTH_SETTINGS).assertEqual(860);
+      expect(DesignTokens.CONTENT_MAX_WIDTH_GRID).assertEqual(1040);
+
+      // Backward-compatible default (hasBottomTabBar = true) vs SideRail (hasBottomTabBar = false)
+      expect(DesignTokens.tabContentEndOffset(24)).assertEqual(112);
+      expect(DesignTokens.tabContentEndOffset(24, true)).assertEqual(112);
+      expect(DesignTokens.tabContentEndOffset(24, false)).assertEqual(40);
+      expect(DesignTokens.tabContentEndOffset(0, false)).assertEqual(32);
+
+      // ImmersiveHelper sheet radius returns explicit LengthMetrics
+      const sheetRadius = ImmersiveHelper.buildSheetRadius();
+      expect(sheetRadius.value).assertEqual(24);
+
+      // LongTake viewport change guard detects fold/unfold/rotation while ignoring tiny jitter
+      expect(LongTakeTransitionManager.hasViewportChangedSignificantly(940, 665, 940, 665)).assertFalse();
+      expect(LongTakeTransitionManager.hasViewportChangedSignificantly(940, 665, 950, 670)).assertFalse();
+      expect(LongTakeTransitionManager.hasViewportChangedSignificantly(940, 665, 459, 672)).assertTrue();
+      expect(LongTakeTransitionManager.hasViewportChangedSignificantly(365, 809, 809, 365)).assertTrue();
+      expect(LongTakeTransitionManager.hasViewportChangedSignificantly(undefined, undefined, 459, 672)).assertFalse();
     });
   });
 }

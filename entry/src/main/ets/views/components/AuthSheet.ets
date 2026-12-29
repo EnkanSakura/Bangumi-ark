@@ -1,6 +1,7 @@
 import { ApiConstants } from '../../common/Constants';
 import { DesignTokens } from '../../common/DesignTokens';
 import { AppSessionStore } from '../../viewmodel/AppSessionStore';
+import { BgmAppIcon } from './CommonComponents';
 
 @ComponentV2
 export struct AuthSheetContent {
@@ -71,11 +72,7 @@ export struct AuthSheetContent {
                 .borderRadius(26)
                 .objectFit(ImageFit.Cover)
             } else {
-              Image($r('app.media.icon'))
-                .width(52)
-                .height(52)
-                .borderRadius(14)
-                .objectFit(ImageFit.Cover)
+              BgmAppIcon({ iconSize: 52, iconRadius: 14 })
             }
 
             Column({ space: 4 }) {

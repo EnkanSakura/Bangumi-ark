@@ -1,5 +1,6 @@
 import { componentUtils, curves, UIContext } from '@kit.ArkUI';
 import { RouteNames } from '../common/Constants';
+import { AppSessionStore } from '../viewmodel/AppSessionStore';
 
 export interface CardRectSnapshot {
   cardId: string;
@@ -8,6 +9,8 @@ export interface CardRectSnapshot {
   widthVp: number;
   heightVp: number;
   radiusVp: number;
+  capturedWindowWidthVp?: number;
+  capturedWindowHeightVp?: number;
 }
 
 export interface LongTakeTargetCallbacks {
@@ -76,6 +79,22 @@ export class LongTakeTransitionManager {
       : curves.interpolatingSpring(0, 1, 328, 34);
   }
 
+  static hasViewportChangedSignificantly(
+    capturedWidthVp: number | undefined,
+    capturedHeightVp: number | undefined,
+    currentWidthVp: number,
+    currentHeightVp: number
+  ): boolean {
+    if (capturedWidthVp === undefined || capturedHeightVp === undefined ||
+      capturedWidthVp <= 0 || capturedHeightVp <= 0 ||
+      currentWidthVp <= 0 || currentHeightVp <= 0) {
+      return false;
+    }
+    const widthDelta: number = Math.abs(currentWidthVp - capturedWidthVp);
+    const heightDelta: number = Math.abs(currentHeightVp - capturedHeightVp);
+    return widthDelta >= 48 || heightDelta >= 48;
+  }
+
   updateHostOrigin(originX: number, originY: number): void {
     this.hostOriginX = originX;
     this.hostOriginY = originY;
@@ -100,13 +119,16 @@ export class LongTakeTransitionManager {
       if (widthVp < 24 || heightVp < 24) {
         return null;
       }
+      const session: AppSessionStore = AppSessionStore.getInstance();
       const snap: CardRectSnapshot = {
         cardId: cardId,
         xVp: uiContext.px2vp(info.windowOffset.x),
         yVp: uiContext.px2vp(info.windowOffset.y),
         widthVp: widthVp,
         heightVp: heightVp,
-        radiusVp: radiusVp
+        radiusVp: radiusVp,
+        capturedWindowWidthVp: session.windowWidthVp,
+        capturedWindowHeightVp: session.windowHeightVp
       };
       this.pendingCardRect = snap;
       return snap;
@@ -156,15 +178,30 @@ export class LongTakeTransitionManager {
         return undefined;
       }
       this.activeRectByDestId.set(toId, rect);
+      let finished: boolean = false;
+      let timerId: number = -1;
+      const clearFallbackTimer = (): void => {
+        if (timerId >= 0) {
+          clearTimeout(timerId);
+          timerId = -1;
+        }
+      };
       const transition: NavigationAnimatedTransition = {
-        timeout: 460,
+        timeout: 700,
+        onTransitionEnd: (_success: boolean) => {
+          clearFallbackTimer();
+          if (!finished) {
+            finished = true;
+            onEnd();
+          }
+        },
         transition: (proxy: NavigationTransitionProxy) => {
-          let finished: boolean = false;
           const safeDone = (): void => {
             if (finished) {
               return;
             }
             finished = true;
+            clearFallbackTimer();
             try {
               proxy.finishTransition();
             } catch (e) {
@@ -175,10 +212,11 @@ export class LongTakeTransitionManager {
           onStart();
           const cb: LongTakeTargetCallbacks | undefined = this.targetsByDestId.get(toId);
           if (cb !== undefined) {
-            cb.onEnter(rect, safeDone);
-            setTimeout(() => {
+            timerId = setTimeout(() => {
+              timerId = -1;
               safeDone();
-            }, 440);
+            }, 560);
+            cb.onEnter(rect, safeDone);
           } else {
             safeDone();
           }
@@ -195,19 +233,45 @@ export class LongTakeTransitionManager {
       if (storedRect === undefined) {
         return undefined;
       }
-      // Refresh live position in case viewport rotated or scrolled
+      const session: AppSessionStore = AppSessionStore.getInstance();
+      if (LongTakeTransitionManager.hasViewportChangedSignificantly(
+        storedRect.capturedWindowWidthVp,
+        storedRect.capturedWindowHeightVp,
+        session.windowWidthVp,
+        session.windowHeightVp
+      )) {
+        this.activeRectByDestId.delete(fromId);
+        return undefined;
+      }
+      // Refresh live position in case list scrolled while viewport remained stable
       const refreshed: CardRectSnapshot | null = this.captureCardRect(uiContext, storedRect.cardId, storedRect.radiusVp);
       this.pendingCardRect = null;
       const targetRect: CardRectSnapshot = refreshed !== null ? refreshed : storedRect;
+      let finished: boolean = false;
+      let timerId: number = -1;
+      const clearFallbackTimer = (): void => {
+        if (timerId >= 0) {
+          clearTimeout(timerId);
+          timerId = -1;
+        }
+      };
       const transition: NavigationAnimatedTransition = {
-        timeout: 420,
+        timeout: 620,
+        onTransitionEnd: (_success: boolean) => {
+          clearFallbackTimer();
+          this.activeRectByDestId.delete(fromId);
+          if (!finished) {
+            finished = true;
+            onEnd();
+          }
+        },
         transition: (proxy: NavigationTransitionProxy) => {
-          let finished: boolean = false;
           const safeDone = (): void => {
             if (finished) {
               return;
             }
             finished = true;
+            clearFallbackTimer();
             this.activeRectByDestId.delete(fromId);
             try {
               proxy.finishTransition();
@@ -219,10 +283,11 @@ export class LongTakeTransitionManager {
           onStart();
           const cb: LongTakeTargetCallbacks | undefined = this.targetsByDestId.get(fromId);
           if (cb !== undefined) {
-            cb.onExit(targetRect, safeDone);
-            setTimeout(() => {
+            timerId = setTimeout(() => {
+              timerId = -1;
               safeDone();
-            }, 400);
+            }, 520);
+            cb.onExit(targetRect, safeDone);
           } else {
             safeDone();
           }

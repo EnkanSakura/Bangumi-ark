@@ -68,6 +68,23 @@ struct BlogDetailPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private baseReaderSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_READ + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_READ) / 2);
+    }
+    return margin;
+  }
+
+  private leftReaderPadding(): number {
+    return Math.max(this.baseReaderSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightReaderPadding(): number {
+    return Math.max(this.baseReaderSidePadding(), this.session.rightAvoidWidth);
+  }
+
   @Builder
   private buildReplyRow(reply: TopicReplyItem) {
     Row({ space: 10 }) {
@@ -88,14 +105,21 @@ struct BlogDetailPage {
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.session.accentStrongColor())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: this.session.isContentWide() ? 220 : 140 })
           Text(reply.floorText)
             .fontSize(11)
             .fontColor($r('app.color.text_tertiary'))
+            .maxLines(1)
+            .flexShrink(0)
           Blank()
           if (reply.timeText.length > 0) {
             Text(TimeFormatHelper.formatDisplayTime(reply.timeText, this.session.settings.timeDisplayMode))
               .fontSize(10)
               .fontColor($r('app.color.text_tertiary'))
+              .maxLines(1)
+              .flexShrink(0)
           }
         }
         .width('100%')
@@ -167,6 +191,7 @@ struct BlogDetailPage {
                   .fontColor($r('app.color.bgm_blue'))
                   .backgroundColor($r('app.color.bgm_blue_soft'))
                   .padding({ left: 12, right: 12 })
+                  .constraintSize({ maxWidth: '100%' })
                   .onClick(() => {
                     this.openRelatedSubject();
                   })
@@ -220,9 +245,8 @@ struct BlogDetailPage {
         }
         .width('100%')
         .height('100%')
-        .constraintSize({ maxWidth: 880 })
         .clip(false)
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({ left: this.leftReaderPadding(), right: this.rightReaderPadding() })
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })

@@ -1,6 +1,6 @@
 import { AbilityConstant, bundleManager, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HttpClient } from '../utils/HttpClient';
 import { PreferencesStore } from '../utils/PreferencesStore';
@@ -14,6 +14,7 @@ export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
   private avoidAreaCallback: ((data: window.AvoidAreaOptions) => void) | null = null;
   private windowSizeCallback: ((size: window.Size) => void) | null = null;
+  private displayChangeCallback: ((displayId: number) => void) | null = null;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onCreate');
@@ -49,6 +50,7 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onDestroy');
+    this.cleanupWindowListeners();
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -65,6 +67,7 @@ export default class EntryAbility extends UIAbility {
 
   private setupImmersiveWindow(windowStage: window.WindowStage): void {
     try {
+      this.cleanupWindowListeners();
       const win: window.Window = windowStage.getMainWindowSync();
       this.mainWindow = win;
       AppSessionStore.getInstance().attachWindow(win);
@@ -79,17 +82,31 @@ export default class EntryAbility extends UIAbility {
 
       this.avoidAreaCallback = (data: window.AvoidAreaOptions) => {
         if (data.type === window.AvoidAreaType.TYPE_SYSTEM ||
-          data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
+          data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR ||
+          data.type === window.AvoidAreaType.TYPE_CUTOUT) {
           this.syncAvoidArea(win);
         }
       };
       win.on('avoidAreaChange', this.avoidAreaCallback);
 
       this.windowSizeCallback = (size: window.Size) => {
-        this.updateWidthFromPx(win, size.width);
+        this.updateWindowSizeFromPx(win, size.width, size.height);
         this.syncAvoidArea(win);
       };
       win.on('windowSizeChange', this.windowSizeCallback);
+
+      this.displayChangeCallback = (_displayId: number) => {
+        if (this.mainWindow !== null) {
+          this.syncWindowSize(this.mainWindow);
+          this.syncAvoidArea(this.mainWindow);
+        }
+      };
+      try {
+        display.on('change', this.displayChangeCallback);
+      } catch (error) {
+        const err: BusinessError = error as BusinessError;
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'display.on change failed: %{public}s', err.message ?? '');
+      }
     } catch (error) {
       const err: BusinessError = error as BusinessError;
       hilog.error(LOG_DOMAIN, LOG_TAG, 'setupImmersiveWindow error: %{public}s', err.message ?? '');
@@ -99,41 +116,82 @@ export default class EntryAbility extends UIAbility {
   private syncWindowSize(win: window.Window): void {
     try {
       const props: window.WindowProperties = win.getWindowProperties();
-      this.updateWidthFromPx(win, props.windowRect.width);
+      this.updateWindowSizeFromPx(win, props.windowRect.width, props.windowRect.height);
     } catch (error) {
       const err: BusinessError = error as BusinessError;
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'syncWindowSize error: %{public}s', err.message ?? '');
     }
   }
 
-  private updateWidthFromPx(win: window.Window, widthPx: number): void {
+  private updateWindowSizeFromPx(win: window.Window, widthPx: number, heightPx: number): void {
     try {
       const uiCtx = win.getUIContext();
       const widthVp: number = uiCtx.px2vp(widthPx);
-      AppSessionStore.getInstance().updateWindowWidth(widthVp);
-      hilog.info(LOG_DOMAIN, LOG_TAG, 'windowSize widthPx=%{public}d widthVp=%{public}d bp=%{public}s',
-        widthPx, Math.round(widthVp), AppSessionStore.getInstance().breakpoint);
+      const heightVp: number = uiCtx.px2vp(heightPx);
+      const session: AppSessionStore = AppSessionStore.getInstance();
+      session.updateWindowSize(widthVp, heightVp);
+      hilog.info(
+        LOG_DOMAIN,
+        LOG_TAG,
+        'windowSize %{public}dx%{public}dpx -> %{public}dx%{public}dvp bp=%{public}s hBp=%{public}s',
+        widthPx,
+        heightPx,
+        Math.round(widthVp),
+        Math.round(heightVp),
+        session.windowBreakpoint,
+        session.heightBreakpoint
+      );
     } catch (error) {
       const err: BusinessError = error as BusinessError;
-      hilog.warn(LOG_DOMAIN, LOG_TAG, 'updateWidthFromPx error: %{public}s', err.message ?? '');
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'updateWindowSizeFromPx error: %{public}s', err.message ?? '');
     }
   }
 
   private syncAvoidArea(win: window.Window): void {
     try {
       const uiCtx = win.getUIContext();
+      const props: window.WindowProperties = win.getWindowProperties();
+      const winRect: window.Rect = props.windowRect;
       const sysArea: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
       const navArea: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-      const topVp: number = uiCtx.px2vp(sysArea.topRect.height);
+      const cutoutArea: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+
+      const topSysVp: number = uiCtx.px2vp(sysArea.topRect.height);
+      const topCutoutPx: number = AppSessionStore.computeCutoutEdgeInsetPx(
+        cutoutArea.topRect.top,
+        cutoutArea.topRect.height,
+        winRect.height,
+        false
+      );
+      const topCutoutVp: number = topCutoutPx > 0 ? uiCtx.px2vp(topCutoutPx) : 0;
+      const topVp: number = Math.max(topSysVp, topCutoutVp);
+
       const bottomVp: number = uiCtx.px2vp(navArea.bottomRect.height);
-      AppSessionStore.getInstance().updateAvoidHeights(topVp, bottomVp);
+
+      const leftCutoutPx: number = AppSessionStore.computeCutoutEdgeInsetPx(
+        cutoutArea.leftRect.left,
+        cutoutArea.leftRect.width,
+        winRect.width,
+        false
+      );
+      const leftVp: number = leftCutoutPx > 0 ? uiCtx.px2vp(leftCutoutPx) : 0;
+
+      const rightCutoutPx: number = AppSessionStore.computeCutoutEdgeInsetPx(
+        cutoutArea.rightRect.left,
+        cutoutArea.rightRect.width,
+        winRect.width,
+        true
+      );
+      const rightVp: number = rightCutoutPx > 0 ? uiCtx.px2vp(rightCutoutPx) : 0;
+
+      AppSessionStore.getInstance().updateAvoidAreas(topVp, bottomVp, leftVp, rightVp);
     } catch (error) {
       const err: BusinessError = error as BusinessError;
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'syncAvoidArea error: %{public}s', err.message ?? '');
     }
   }
 
-  onWindowStageDestroy(): void {
+  private cleanupWindowListeners(): void {
     if (this.mainWindow !== null && this.avoidAreaCallback !== null) {
       try {
         this.mainWindow.off('avoidAreaChange', this.avoidAreaCallback);
@@ -150,8 +208,21 @@ export default class EntryAbility extends UIAbility {
         hilog.warn(LOG_DOMAIN, LOG_TAG, 'off windowSizeChange failed: %{public}s', err.message ?? '');
       }
     }
+    if (this.displayChangeCallback !== null) {
+      try {
+        display.off('change', this.displayChangeCallback);
+      } catch (error) {
+        const err: BusinessError = error as BusinessError;
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'display.off change failed: %{public}s', err.message ?? '');
+      }
+    }
     this.avoidAreaCallback = null;
     this.windowSizeCallback = null;
+    this.displayChangeCallback = null;
     this.mainWindow = null;
+  }
+
+  onWindowStageDestroy(): void {
+    this.cleanupWindowListeners();
   }
 }

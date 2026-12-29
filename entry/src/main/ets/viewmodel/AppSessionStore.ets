@@ -16,6 +16,9 @@ import { ThemePalette } from '../common/ThemePalette';
 const LOG_DOMAIN: number = 0x0B60;
 const LOG_TAG: string = 'BgmSession';
 
+export type WindowBreakpoint = 'sm' | 'md' | 'lg';
+export type WindowHeightBreakpoint = 'sm' | 'md' | 'lg';
+
 interface CachedUserRaw {
   id?: number;
   username?: string;
@@ -29,6 +32,7 @@ export class AppSessionStore {
   private static instance: AppSessionStore | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
   private mainWindow: window.Window | null = null;
+  private hasContentWidthOverride: boolean = false;
 
   @Trace isLoggedIn: boolean = false;
   @Trace accessToken: string = '';
@@ -38,8 +42,15 @@ export class AppSessionStore {
   @Trace settings: AppSettings = new AppSettings();
   @Trace topAvoidHeight: number = 36;
   @Trace bottomAvoidHeight: number = 24;
+  @Trace leftAvoidWidth: number = 0;
+  @Trace rightAvoidWidth: number = 0;
   @Trace windowWidthVp: number = 390;
-  @Trace breakpoint: string = 'sm';
+  @Trace windowHeightVp: number = 844;
+  @Trace breakpoint: WindowBreakpoint = 'sm';
+  @Trace windowBreakpoint: WindowBreakpoint = 'sm';
+  @Trace heightBreakpoint: WindowHeightBreakpoint = 'lg';
+  @Trace contentWidthVp: number = 390;
+  @Trace contentBreakpoint: WindowBreakpoint = 'sm';
   @Trace progressVersion: number = 0;
   @Trace settingsVersion: number = 0;
   @Trace barsHidden: boolean = false;
@@ -161,6 +172,53 @@ export class AppSessionStore {
     }
   }
 
+  static resolveWidthBreakpoint(widthVp: number): WindowBreakpoint {
+    if (widthVp >= 840) {
+      return 'lg';
+    }
+    if (widthVp >= 600) {
+      return 'md';
+    }
+    return 'sm';
+  }
+
+  static resolveHeightBreakpoint(widthVp: number, heightVp: number): WindowHeightBreakpoint {
+    if (widthVp <= 0 || heightVp <= 0) {
+      return 'lg';
+    }
+    const ratio: number = heightVp / widthVp;
+    if (ratio < 0.8) {
+      return 'sm';
+    }
+    if (ratio < 1.2) {
+      return 'md';
+    }
+    return 'lg';
+  }
+
+  static computeCutoutEdgeInsetPx(
+    edgeOffsetPx: number,
+    edgeSizePx: number,
+    axisSizePx: number,
+    isTrailingEdge: boolean
+  ): number {
+    if (edgeSizePx <= 0) {
+      return 0;
+    }
+    let extentPx: number = edgeSizePx;
+    if (isTrailingEdge) {
+      if (axisSizePx > 0 && edgeOffsetPx > 0 && axisSizePx > edgeOffsetPx) {
+        extentPx = Math.max(edgeSizePx, axisSizePx - edgeOffsetPx);
+      }
+    } else if (edgeOffsetPx > 0) {
+      extentPx = edgeOffsetPx + edgeSizePx;
+    }
+    if (axisSizePx > 0 && extentPx > axisSizePx / 3) {
+      return edgeSizePx;
+    }
+    return extentPx;
+  }
+
   isWideScreen(): boolean {
     return this.breakpoint === 'md' || this.breakpoint === 'lg';
   }
@@ -169,18 +227,70 @@ export class AppSessionStore {
     return this.breakpoint === 'lg';
   }
 
+  isShortHeight(): boolean {
+    return this.windowHeightVp > 0 && this.windowHeightVp < 700;
+  }
+
+  isContentWide(): boolean {
+    return this.contentBreakpoint !== 'sm';
+  }
+
+  isContentLarge(): boolean {
+    return this.contentBreakpoint === 'lg';
+  }
+
+  hasBottomTabBar(): boolean {
+    return this.windowBreakpoint !== 'lg';
+  }
+
+  isSubjectDualPane(): boolean {
+    return this.contentWidthVp >= 720;
+  }
+
+  sheetPreferType(preferSideOnLarge: boolean = false): SheetType {
+    if (!this.isContentWide()) {
+      return SheetType.BOTTOM;
+    }
+    if (preferSideOnLarge && this.isContentLarge()) {
+      return SheetType.SIDE;
+    }
+    return SheetType.CENTER;
+  }
+
+  updateWindowSize(widthVp: number, heightVp: number): void {
+    const prevWindowWidthVp: number = this.windowWidthVp;
+    if (widthVp > 0 && !Number.isNaN(widthVp)) {
+      const bp: WindowBreakpoint = AppSessionStore.resolveWidthBreakpoint(widthVp);
+      const widthChanged: boolean = Math.abs(widthVp - prevWindowWidthVp) >= 0.5;
+      this.windowWidthVp = widthVp;
+      this.breakpoint = bp;
+      this.windowBreakpoint = bp;
+      if (widthChanged || !this.hasContentWidthOverride || this.contentWidthVp <= 0) {
+        this.contentWidthVp = widthVp;
+        this.contentBreakpoint = bp;
+        this.hasContentWidthOverride = false;
+      }
+    }
+    if (heightVp > 0 && !Number.isNaN(heightVp)) {
+      this.windowHeightVp = heightVp;
+    }
+    this.heightBreakpoint = AppSessionStore.resolveHeightBreakpoint(this.windowWidthVp, this.windowHeightVp);
+  }
+
   updateWindowWidth(widthVp: number): void {
-    if (widthVp <= 0) {
+    this.updateWindowSize(widthVp, this.windowHeightVp);
+  }
+
+  syncContentWidth(widthVp: number): void {
+    if (widthVp <= 0 || Number.isNaN(widthVp)) {
       return;
     }
-    this.windowWidthVp = widthVp;
-    if (widthVp >= 840) {
-      this.breakpoint = 'lg';
-    } else if (widthVp >= 600) {
-      this.breakpoint = 'md';
-    } else {
-      this.breakpoint = 'sm';
+    if (this.hasContentWidthOverride && Math.abs(widthVp - this.contentWidthVp) < 1.0) {
+      return;
     }
+    this.hasContentWidthOverride = true;
+    this.contentWidthVp = widthVp;
+    this.contentBreakpoint = AppSessionStore.resolveWidthBreakpoint(widthVp);
   }
 
   static getInstance(): AppSessionStore {
@@ -402,13 +512,23 @@ export class AppSessionStore {
     this.progressVersion = this.progressVersion + 1;
   }
 
-  updateAvoidHeights(topVp: number, bottomVp: number): void {
-    if (topVp >= 0) {
+  updateAvoidAreas(topVp: number, bottomVp: number, leftVp: number = 0, rightVp: number = 0): void {
+    if (topVp >= 0 && this.topAvoidHeight !== topVp) {
       this.topAvoidHeight = topVp;
     }
-    if (bottomVp >= 0) {
+    if (bottomVp >= 0 && this.bottomAvoidHeight !== bottomVp) {
       this.bottomAvoidHeight = bottomVp;
     }
+    if (leftVp >= 0 && this.leftAvoidWidth !== leftVp) {
+      this.leftAvoidWidth = leftVp;
+    }
+    if (rightVp >= 0 && this.rightAvoidWidth !== rightVp) {
+      this.rightAvoidWidth = rightVp;
+    }
+  }
+
+  updateAvoidHeights(topVp: number, bottomVp: number): void {
+    this.updateAvoidAreas(topVp, bottomVp, this.leftAvoidWidth, this.rightAvoidWidth);
   }
 
   openExternalUrl(url: string): boolean {

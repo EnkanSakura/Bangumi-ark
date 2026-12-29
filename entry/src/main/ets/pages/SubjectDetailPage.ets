@@ -205,6 +205,7 @@ struct RightSwipeHintWrap {
 struct SubjectDetailPage {
   private navPathStack: NavPathStack = new NavPathStack();
   private scroller: Scroller = new Scroller();
+  private leftScroller: Scroller = new Scroller();
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   private vm: SubjectDetailViewModel = new SubjectDetailViewModel();
 
@@ -260,7 +261,40 @@ struct SubjectDetailPage {
   }
 
   private pageMargin(): number {
-    return DesignTokens.pageMargin(this.session.breakpoint);
+    return DesignTokens.pageMargin(this.session.contentBreakpoint);
+  }
+
+  private primaryPaneMargin(): number {
+    return this.session.isSubjectDualPane() ? DesignTokens.SPACE_LG : this.pageMargin();
+  }
+
+  private sectionMargin(isPrimaryPane: boolean): number {
+    return isPrimaryPane ? this.primaryPaneMargin() : this.pageMargin();
+  }
+
+  private isOverlaySideSheet(): boolean {
+    return this.session.sheetPreferType(true) === SheetType.SIDE;
+  }
+
+  private buildOverlaySheetOptions(sheetTitle: string, onSheetDisappear: () => void): SheetOptions {
+    const sheetType: SheetType = this.session.sheetPreferType(true);
+    const isSide: boolean = sheetType === SheetType.SIDE;
+    const opts: SheetOptions = {
+      preferType: sheetType,
+      radius: ImmersiveHelper.buildSheetRadius(),
+      dragBar: !isSide,
+      showClose: !isSide,
+      showInSubWindow: false,
+      systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
+      onDisappear: onSheetDisappear
+    };
+    if (isSide) {
+      opts.width = 440;
+    } else {
+      opts.title = { title: sheetTitle };
+      opts.detents = this.session.sheetDetentOrder();
+    }
+    return opts;
   }
 
   private topBarHeight(): number {
@@ -604,15 +638,15 @@ struct SubjectDetailPage {
   // ==================== Shared Helpers ====================
 
   @Builder
-  private buildSectionDivider() {
+  private buildSectionDivider(isPrimaryPane: boolean = false) {
     Divider()
       .strokeWidth(0.5)
       .color($r('app.color.border_subtle'))
-      .margin({ left: this.pageMargin(), right: this.pageMargin() })
+      .margin({ left: this.sectionMargin(isPrimaryPane), right: this.sectionMargin(isPrimaryPane) })
   }
 
   @Builder
-  private buildSectionHeader(title: string, subtitle: string) {
+  private buildSectionHeader(title: string, subtitle: string, isPrimaryPane: boolean = false) {
     Row({ space: DesignTokens.SPACE_SM }) {
       Text(title)
         .fontSize(18)
@@ -630,7 +664,7 @@ struct SubjectDetailPage {
       }
     }
     .width('100%')
-    .padding({ left: this.pageMargin(), right: this.pageMargin() })
+    .padding({ left: this.sectionMargin(isPrimaryPane), right: this.sectionMargin(isPrimaryPane) })
     .alignItems(VerticalAlign.Bottom)
   }
 
@@ -650,7 +684,7 @@ struct SubjectDetailPage {
   }
 
   @Builder
-  private buildInlineError(message: string) {
+  private buildInlineError(message: string, isPrimaryPane: boolean = false) {
     Row({ space: DesignTokens.SPACE_SM }) {
       Text(message.length > 0 ? message : '加载失败，点击重试')
         .fontSize(12)
@@ -668,8 +702,8 @@ struct SubjectDetailPage {
     }
     .width('100%')
     .padding({
-      left: this.pageMargin(),
-      right: this.pageMargin(),
+      left: this.sectionMargin(isPrimaryPane),
+      right: this.sectionMargin(isPrimaryPane),
       top: DesignTokens.SPACE_SM,
       bottom: DesignTokens.SPACE_SM
     })
@@ -679,7 +713,7 @@ struct SubjectDetailPage {
 
   @Builder
   private buildCollectionSheet() {
-    Column({ space: DesignTokens.SPACE_LG }) {
+    Column() {
       Row() {
         Text(this.session.isLoggedIn ? '收藏与评价' : '收藏与本地追番')
           .fontSize(18)
@@ -698,166 +732,185 @@ struct SubjectDetailPage {
         })
       }
       .width('100%')
+      .padding({
+        left: DesignTokens.SPACE_XL,
+        right: DesignTokens.SPACE_XL,
+        top: DesignTokens.SPACE_LG,
+        bottom: DesignTokens.SPACE_MD
+      })
 
-      Column({ space: DesignTokens.SPACE_SM }) {
-        Text('收藏状态')
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_secondary'))
+      Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
-        Row({ space: DesignTokens.SPACE_SM_XS }) {
-          ForEach(this.collectionStatusChoices, (opt: FilterOption) => {
-            Button(SubjectTypeCode.actionVerb(this.vm.subject.subjectType, opt.code), {
-              type: ButtonType.Capsule,
-              buttonStyle: this.draftCollectionType === opt.code
-                ? ButtonStyleMode.EMPHASIZED
-                : ButtonStyleMode.NORMAL
-            })
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(12)
-              .fontWeight(this.draftCollectionType === opt.code ? FontWeight.Bold : FontWeight.Medium)
-              .fontColor(this.draftCollectionType === opt.code ? Color.White : $r('app.color.text_secondary'))
-              .backgroundColor(this.draftCollectionType === opt.code
-                ? this.session.accentColor()
-                : $r('app.color.bg_surface_muted'))
-              .padding({ left: 4, right: 4 })
-              .onClick(() => {
-                this.draftCollectionType = opt.code;
-              })
-          }, (opt: FilterOption) => `col_opt_${opt.code}_${this.draftCollectionType}`)
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-
-      if (this.session.isLoggedIn) {
-        Column({ space: DesignTokens.SPACE_SM }) {
-          Row() {
-            Text('我的评分')
+      Scroll() {
+        Column({ space: DesignTokens.SPACE_LG }) {
+          Column({ space: DesignTokens.SPACE_SM }) {
+            Text('收藏状态')
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_secondary'))
-            Blank()
-            Text(this.draftRate > 0 ? `${this.draftRate} 分` : '暂不评分')
-              .fontSize(13)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.bgm_star'))
-          }
-          .width('100%')
 
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.rateChoices, (scoreVal: number) => {
-              Button(`${scoreVal}`, { type: ButtonType.Normal, stateEffect: true })
-                .fontSize(13)
-                .fontWeight(this.draftRate === scoreVal ? FontWeight.Bold : FontWeight.Regular)
-                .fontColor(this.draftRate === scoreVal ? Color.White : $r('app.color.text_secondary'))
-                .backgroundColor(this.draftRate === scoreVal ? $r('app.color.bgm_star') : $r('app.color.bg_surface_muted'))
-                .width(34)
-                .height(32)
-                .padding(0)
-                .borderRadius(DesignTokens.RADIUS_XS)
-                .margin({ right: DesignTokens.SPACE_SM_XS, bottom: DesignTokens.SPACE_SM_XS })
-                .onClick(() => {
-                  this.draftRate = this.draftRate === scoreVal ? 0 : scoreVal;
+            Row({ space: DesignTokens.SPACE_SM_XS }) {
+              ForEach(this.collectionStatusChoices, (opt: FilterOption) => {
+                Button(SubjectTypeCode.actionVerb(this.vm.subject.subjectType, opt.code), {
+                  type: ButtonType.Capsule,
+                  buttonStyle: this.draftCollectionType === opt.code
+                    ? ButtonStyleMode.EMPHASIZED
+                    : ButtonStyleMode.NORMAL
                 })
-            }, (scoreVal: number) => `rate_${scoreVal}_${this.draftRate}`)
+                  .layoutWeight(1)
+                  .height(38)
+                  .fontSize(12)
+                  .fontWeight(this.draftCollectionType === opt.code ? FontWeight.Bold : FontWeight.Medium)
+                  .fontColor(this.draftCollectionType === opt.code ? Color.White : $r('app.color.text_secondary'))
+                  .backgroundColor(this.draftCollectionType === opt.code
+                    ? this.session.accentColor()
+                    : $r('app.color.bg_surface_muted'))
+                  .padding({ left: 4, right: 4 })
+                  .onClick(() => {
+                    this.draftCollectionType = opt.code;
+                  })
+              }, (opt: FilterOption) => `col_opt_${opt.code}_${this.draftCollectionType}`)
+            }
+            .width('100%')
           }
           .width('100%')
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
+          .alignItems(HorizontalAlign.Start)
 
-        TextArea({ placeholder: '写下你的简评或吐槽（最多 200 字）…', text: this.draftComment })
-          .width('100%')
-          .height(92)
-          .fontSize(14)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .backgroundColor($r('app.color.bg_surface_muted'))
-          .borderRadius(DesignTokens.RADIUS_SM)
-          .onChange((val: string) => {
-            this.draftComment = val;
-          })
+          if (this.session.isLoggedIn) {
+            Column({ space: DesignTokens.SPACE_SM }) {
+              Row() {
+                Text('我的评分')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_secondary'))
+                Blank()
+                Text(this.draftRate > 0 ? `${this.draftRate} 分` : '暂不评分')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.bgm_star'))
+              }
+              .width('100%')
 
-        Button(this.vm.isSavingCollection ? '正在同步…' : '保存并同步到 Bangumi', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.EMPHASIZED
-        })
-          .width('100%')
-          .height(44)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.session.accentColor())
-          .enabled(!this.vm.isSavingCollection)
-          .onClick(() => {
-            this.vm.saveCloudCollection(this.draftCollectionType, this.draftRate, this.draftComment).then((msg: string) => {
-              this.showToast(msg);
-              this.showCollectSheet = false;
-            });
-          })
-      } else {
-        Text('当前未绑定 Bangumi Access Token，选择状态后将保存到本地追番格子；绑定 Token 后可同步收藏状态、评分与短评到云端。')
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-          .lineHeight(19)
-          .width('100%')
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.rateChoices, (scoreVal: number) => {
+                  Button(`${scoreVal}`, { type: ButtonType.Normal, stateEffect: true })
+                    .fontSize(13)
+                    .fontWeight(this.draftRate === scoreVal ? FontWeight.Bold : FontWeight.Regular)
+                    .fontColor(this.draftRate === scoreVal ? Color.White : $r('app.color.text_secondary'))
+                    .backgroundColor(this.draftRate === scoreVal ? $r('app.color.bgm_star') : $r('app.color.bg_surface_muted'))
+                    .width(34)
+                    .height(32)
+                    .padding(0)
+                    .borderRadius(DesignTokens.RADIUS_XS)
+                    .margin({ right: DesignTokens.SPACE_SM_XS, bottom: DesignTokens.SPACE_SM_XS })
+                    .onClick(() => {
+                      this.draftRate = this.draftRate === scoreVal ? 0 : scoreVal;
+                    })
+                }, (scoreVal: number) => `rate_${scoreVal}_${this.draftRate}`)
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
 
-        Button(this.vm.isLocallyTracked ? '更新本地追番' : '加入本地追番格子', {
-          type: ButtonType.Capsule,
-          buttonStyle: ButtonStyleMode.EMPHASIZED
-        })
-          .width('100%')
-          .height(44)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.session.accentColor())
-          .onClick(() => {
-            ImmersiveHelper.triggerLightHaptic(this.session.settings.enableGridHaptic);
-            this.vm.saveLocalTrack().then((msg: string) => {
-              this.showToast(msg);
-              this.showCollectSheet = false;
-            });
-          })
-
-        Row({ space: DesignTokens.SPACE_SM }) {
-          if (this.vm.isLocallyTracked) {
-            Button('移出本地追番', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-              .layoutWeight(1)
-              .height(40)
-              .fontSize(13)
-              .fontColor($r('app.color.text_secondary'))
+            TextArea({ placeholder: '写下你的简评或吐槽（最多 200 字）…', text: this.draftComment })
+              .width('100%')
+              .height(92)
+              .fontSize(14)
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
               .backgroundColor($r('app.color.bg_surface_muted'))
+              .borderRadius(DesignTokens.RADIUS_SM)
+              .onChange((val: string) => {
+                this.draftComment = val;
+              })
+
+            Button(this.vm.isSavingCollection ? '正在同步…' : '保存并同步到 Bangumi', {
+              type: ButtonType.Capsule,
+              buttonStyle: ButtonStyleMode.EMPHASIZED
+            })
+              .width('100%')
+              .height(44)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.session.accentColor())
+              .enabled(!this.vm.isSavingCollection)
               .onClick(() => {
-                this.vm.toggleLocalTrack().then((msg: string) => {
+                this.vm.saveCloudCollection(this.draftCollectionType, this.draftRate, this.draftComment).then((msg: string) => {
                   this.showToast(msg);
                   this.showCollectSheet = false;
                 });
               })
-          }
+          } else {
+            Text('当前未绑定 Bangumi Access Token，选择状态后将保存到本地追番格子；绑定 Token 后可同步收藏状态、评分与短评到云端。')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+              .lineHeight(19)
+              .width('100%')
 
-          Button('去绑定 Token 同步云端', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(13)
-            .fontColor(this.session.accentStrongColor())
-            .backgroundColor(this.session.accentSoftColor())
-            .onClick(() => {
-              this.showCollectSheet = false;
-              this.navPathStack.pushPathByName(RouteNames.SETTINGS, null);
+            Button(this.vm.isLocallyTracked ? '更新本地追番' : '加入本地追番格子', {
+              type: ButtonType.Capsule,
+              buttonStyle: ButtonStyleMode.EMPHASIZED
             })
+              .width('100%')
+              .height(44)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.session.accentColor())
+              .onClick(() => {
+                ImmersiveHelper.triggerLightHaptic(this.session.settings.enableGridHaptic);
+                this.vm.saveLocalTrack().then((msg: string) => {
+                  this.showToast(msg);
+                  this.showCollectSheet = false;
+                });
+              })
+
+            Row({ space: DesignTokens.SPACE_SM }) {
+              if (this.vm.isLocallyTracked) {
+                Button('移出本地追番', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .layoutWeight(1)
+                  .height(40)
+                  .fontSize(13)
+                  .fontColor($r('app.color.text_secondary'))
+                  .backgroundColor($r('app.color.bg_surface_muted'))
+                  .onClick(() => {
+                    this.vm.toggleLocalTrack().then((msg: string) => {
+                      this.showToast(msg);
+                      this.showCollectSheet = false;
+                    });
+                  })
+              }
+
+              Button('去绑定 Token 同步云端', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                .layoutWeight(1)
+                .height(40)
+                .fontSize(13)
+                .fontColor(this.session.accentStrongColor())
+                .backgroundColor(this.session.accentSoftColor())
+                .onClick(() => {
+                  this.showCollectSheet = false;
+                  this.navPathStack.pushPathByName(RouteNames.SETTINGS, null);
+                })
+            }
+            .width('100%')
+          }
         }
         .width('100%')
+        .padding({
+          left: DesignTokens.SPACE_XL,
+          right: DesignTokens.SPACE_XL,
+          top: DesignTokens.SPACE_LG,
+          bottom: Math.max(DesignTokens.PAGE_MARGIN_BOTTOM, this.session.bottomAvoidHeight + DesignTokens.SPACE_MD)
+        })
       }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
     }
     .width('100%')
-    .padding({
-      left: DesignTokens.SPACE_XL,
-      right: DesignTokens.SPACE_XL,
-      top: DesignTokens.SPACE_LG,
-      bottom: DesignTokens.PAGE_MARGIN_BOTTOM
-    })
+    .height('100%')
   }
 
   @Builder
@@ -946,23 +999,74 @@ struct SubjectDetailPage {
   }
 
   @Builder
-  private buildReaderSheet() {
+  private buildSideSheetHeader(isReader: boolean) {
     Column() {
-      if (this.readerKind === 'blog') {
-        SubjectBlogSheetContent({
-          blogId: this.readerBlog.id,
-          titleHint: this.readerBlog.title,
-          authorHint: this.readerBlog.authorName
-        })
-      } else {
-        SubjectTopicSheetContent({
-          topicId: this.readerTopic.topicId,
-          topicType: 'subject',
-          titleHint: this.readerTopic.title,
-          sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
-          webUrl: this.readerTopic.webUrl
+      Row({ space: DesignTokens.SPACE_MD }) {
+        Text(isReader ? (this.readerKind === 'blog' ? '日志详情' : '帖子详情') : this.detailSheetTitle())
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(16)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width(36)
+        .height(36)
+        .onClick(() => {
+          if (isReader) {
+            this.showReaderSheet = false;
+          } else {
+            this.showSectionDetailSheet = false;
+          }
         })
       }
+      .width('100%')
+      .padding({
+        left: DesignTokens.SPACE_XL,
+        right: DesignTokens.SPACE_XL + this.session.rightAvoidWidth,
+        top: Math.max(this.session.topAvoidHeight, 24) + 12,
+        bottom: DesignTokens.SPACE_MD
+      })
+      .alignItems(VerticalAlign.Center)
+
+      Divider()
+        .strokeWidth(0.5)
+        .color($r('app.color.border_subtle'))
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private buildReaderSheet() {
+    Column() {
+      if (this.isOverlaySideSheet()) {
+        this.buildSideSheetHeader(true)
+      }
+
+      Column() {
+        if (this.readerKind === 'blog') {
+          SubjectBlogSheetContent({
+            blogId: this.readerBlog.id,
+            titleHint: this.readerBlog.title,
+            authorHint: this.readerBlog.authorName
+          })
+        } else {
+          SubjectTopicSheetContent({
+            topicId: this.readerTopic.topicId,
+            topicType: 'subject',
+            titleHint: this.readerTopic.title,
+            sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
+            webUrl: this.readerTopic.webUrl
+          })
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
     }
     .width('100%')
     .height('100%')
@@ -970,7 +1074,12 @@ struct SubjectDetailPage {
 
   @Builder
   private buildSectionDetailSheet() {
-    if (this.activeDetailSheetKey === 'blogs') {
+    Column() {
+      if (this.isOverlaySideSheet()) {
+        this.buildSideSheetHeader(false)
+      }
+
+      if (this.activeDetailSheetKey === 'blogs') {
       List({ space: 0 }) {
         if (this.vm.isLoadingReviews && this.vm.allReviews.length === 0) {
           ListItem() {
@@ -1048,7 +1157,7 @@ struct SubjectDetailPage {
         }
       }
       .width('100%')
-      .height('100%')
+      .layoutWeight(1)
       .cachedCount(6, true)
       .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
       .scrollBar(BarState.Off)
@@ -1122,7 +1231,7 @@ struct SubjectDetailPage {
         }
       }
       .width('100%')
-      .height('100%')
+      .layoutWeight(1)
       .cachedCount(6, true)
       .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
       .scrollBar(BarState.Off)
@@ -1172,14 +1281,14 @@ struct SubjectDetailPage {
         }
       }
       .width('100%')
-      .height('100%')
+      .layoutWeight(1)
       .cachedCount(10, true)
       .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
     } else {
       Column({ space: DesignTokens.SPACE_SM }) {
-        Row({ space: DesignTokens.SPACE_SM_XS }) {
+        Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.commentFilterChoices, (opt: FilterOption) => {
             Button(opt.label, {
               type: ButtonType.Capsule,
@@ -1194,13 +1303,14 @@ struct SubjectDetailPage {
                 ? this.session.accentColor()
                 : $r('app.color.bg_surface_muted'))
               .padding({ left: 10, right: 10 })
+              .margin({ right: DesignTokens.SPACE_SM_XS, bottom: DesignTokens.SPACE_XS })
               .onClick(() => {
                 this.commentFilterKey = opt.key;
               })
           }, (opt: FilterOption) => `cmtf_${opt.key}_${this.commentFilterKey}`)
         }
         .width('100%')
-        .padding({ left: DesignTokens.SPACE_XL, right: DesignTokens.SPACE_XL, top: DesignTokens.SPACE_XS })
+        .padding({ left: DesignTokens.SPACE_XL, right: DesignTokens.SPACE_XL, top: DesignTokens.SPACE_SM })
 
         if (this.filteredComments().length === 0) {
           Text('当前筛选条件下暂无吐槽')
@@ -1226,7 +1336,6 @@ struct SubjectDetailPage {
           }
           .width('100%')
           .layoutWeight(1)
-          .height('100%')
           .cachedCount(6, true)
           .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
           .scrollBar(BarState.Off)
@@ -1234,14 +1343,17 @@ struct SubjectDetailPage {
         }
       }
       .width('100%')
-      .height('100%')
+      .layoutWeight(1)
     }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   // ==================== 1. 条目信息 ====================
   @Builder
   private buildHeroSection() {
-    Row({ space: DesignTokens.SPACE_LG }) {
+    Row({ space: this.session.isSubjectDualPane() ? DesignTokens.SPACE_MD : DesignTokens.SPACE_LG }) {
       BgmNetworkImage({
         imgUrl: this.vm.subject.coverLargeUrl.length > 0 ? this.vm.subject.coverLargeUrl : this.vm.subject.coverUrl,
         imgWidth: 108,
@@ -1330,8 +1442,8 @@ struct SubjectDetailPage {
     }
     .width('100%')
     .padding({
-      left: this.pageMargin(),
-      right: this.pageMargin(),
+      left: this.primaryPaneMargin(),
+      right: this.primaryPaneMargin(),
       top: DesignTokens.SPACE_SM,
       bottom: DesignTokens.SPACE_MD
     })
@@ -1343,12 +1455,12 @@ struct SubjectDetailPage {
   @Builder
   private buildCollectionSection() {
     Column({ space: DesignTokens.SPACE_MD }) {
-      this.buildSectionHeader('收藏', '全站收藏状态分布')
+      this.buildSectionHeader('收藏', '全站收藏状态分布', true)
 
       if (this.vm.isLoadingDetail && this.vm.subject.wishCount === 0 && this.vm.subject.collectCount === 0 && this.vm.subject.doingCount === 0) {
         BgmSectionLoading({ message: '加载收藏统计…', minHeight: 46 })
       } else {
-        Row({ space: DesignTokens.SPACE_SM }) {
+        Row({ space: this.session.isSubjectDualPane() ? DesignTokens.SPACE_XS : DesignTokens.SPACE_SM }) {
           this.buildStatCell('想看', this.vm.subject.wishCount, false)
           this.buildStatCell('在看', this.vm.subject.doingCount, true)
           this.buildStatCell('看过', this.vm.subject.collectCount, false)
@@ -1356,7 +1468,7 @@ struct SubjectDetailPage {
           this.buildStatCell('抛弃', this.vm.subject.droppedCount, false)
         }
         .width('100%')
-        .padding({ left: this.pageMargin(), right: this.pageMargin() })
+        .padding({ left: this.primaryPaneMargin(), right: this.primaryPaneMargin() })
       }
 
       Row({ space: DesignTokens.SPACE_SM }) {
@@ -1394,7 +1506,7 @@ struct SubjectDetailPage {
         }
       }
       .width('100%')
-      .padding({ left: this.pageMargin(), right: this.pageMargin() })
+      .padding({ left: this.primaryPaneMargin(), right: this.primaryPaneMargin() })
 
       if (this.session.isLoggedIn && this.vm.userComment.length > 0) {
         Text(`我的短评：${this.vm.userComment}`)
@@ -1404,7 +1516,7 @@ struct SubjectDetailPage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .lineHeight(18)
           .width('100%')
-          .padding({ left: this.pageMargin(), right: this.pageMargin() })
+          .padding({ left: this.primaryPaneMargin(), right: this.primaryPaneMargin() })
       }
     }
     .width('100%')
@@ -1484,7 +1596,7 @@ struct SubjectDetailPage {
   @Builder
   private buildTagsSection() {
     Column({ space: DesignTokens.SPACE_SM }) {
-      this.buildSectionHeader('标签', '点击按标签浏览')
+      this.buildSectionHeader('标签', '点击按标签浏览', true)
 
       if (this.vm.isLoadingDetail && this.vm.subject.tags.length === 0) {
         BgmSectionLoading({ message: '加载标签…', minHeight: 54 })
@@ -1492,7 +1604,7 @@ struct SubjectDetailPage {
         Text('暂无标签')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: this.pageMargin(), right: this.pageMargin(), top: DesignTokens.SPACE_XS, bottom: DesignTokens.SPACE_XS })
+          .padding({ left: this.primaryPaneMargin(), right: this.primaryPaneMargin(), top: DesignTokens.SPACE_XS, bottom: DesignTokens.SPACE_XS })
       } else {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.vm.subject.tags, (tag: SubjectTagItem) => {
@@ -1514,7 +1626,7 @@ struct SubjectDetailPage {
           }, (tag: SubjectTagItem) => `tag_${tag.name}`)
         }
         .width('100%')
-        .padding({ left: this.pageMargin(), right: this.pageMargin() })
+        .padding({ left: this.primaryPaneMargin(), right: this.primaryPaneMargin() })
       }
     }
     .width('100%')
@@ -1595,15 +1707,15 @@ struct SubjectDetailPage {
   @Builder
   private buildRatingSection() {
     Column({ space: DesignTokens.SPACE_SM }) {
-      this.buildSectionHeader('评分', this.vm.subject.ratingTotal > 0 ? `${this.vm.subject.ratingTotal} 人评` : '')
+      this.buildSectionHeader('评分', this.vm.subject.ratingTotal > 0 ? `${this.vm.subject.ratingTotal} 人评` : '', true)
 
       if (this.vm.isLoadingDetail && this.vm.subject.ratingTotal === 0) {
         BgmSectionLoading({ message: '加载评分分布…', minHeight: 88 })
       } else if (this.vm.subject.ratingTotal === 0) {
-        this.buildInlineError(this.vm.errorMessage.length > 0 ? this.vm.errorMessage : '暂无评分数据')
+        this.buildInlineError(this.vm.errorMessage.length > 0 ? this.vm.errorMessage : '暂无评分数据', true)
       } else {
         Column({ space: DesignTokens.SPACE_XS }) {
-          Row({ space: DesignTokens.SPACE_SM_XS }) {
+          Row({ space: this.session.isSubjectDualPane() ? DesignTokens.SPACE_XS : DesignTokens.SPACE_SM_XS }) {
             ForEach(this.vm.subject.ratingBuckets, (bucket: RatingBucket) => {
               Column({ space: DesignTokens.SPACE_XS }) {
                 Stack({ alignContent: Alignment.Bottom }) {
@@ -1629,11 +1741,11 @@ struct SubjectDetailPage {
           .width('100%')
           .padding({ top: DesignTokens.SPACE_XS, bottom: DesignTokens.SPACE_XS })
 
-          Row() {
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
             Text(`平均 ${this.vm.subject.score.toFixed(1)} · 标准差 ${this.vm.ratingStdDev.toFixed(2)} · ${SubjectDetailViewModel.controversyLabel(this.vm.ratingStdDev)}`)
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
-            Blank()
+              .margin({ right: DesignTokens.SPACE_SM })
             if (this.vm.userRate > 0) {
               Text(`我的评分 ${this.vm.userRate}`)
                 .fontSize(11)
@@ -1644,7 +1756,7 @@ struct SubjectDetailPage {
           .width('100%')
         }
         .width('100%')
-        .padding({ left: this.pageMargin(), right: this.pageMargin() })
+        .padding({ left: this.primaryPaneMargin(), right: this.primaryPaneMargin() })
       }
     }
     .width('100%')
@@ -2244,8 +2356,8 @@ struct SubjectDetailPage {
     }
     .width('100%')
     .padding({
-      left: this.pageMargin(),
-      right: this.pageMargin(),
+      left: copyable ? DesignTokens.SPACE_XL : this.pageMargin(),
+      right: copyable ? DesignTokens.SPACE_XL : this.pageMargin(),
       top: DesignTokens.SPACE_MD_SM,
       bottom: DesignTokens.SPACE_MD_SM
     })
@@ -2409,6 +2521,7 @@ struct SubjectDetailPage {
       }, (secKey: string) => `sec_s_${secKey}`)
     }
     .width('100%')
+    .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
     .height('100%')
     .clip(false)
     .cachedCount(6, true)
@@ -2419,9 +2532,9 @@ struct SubjectDetailPage {
 
   @Builder
   private buildDualPaneBody() {
-    Row({ space: DesignTokens.SPACE_MD }) {
+    Row({ space: 0 }) {
       // Left rail: 条目信息 + 收藏 + 标签 + 评分
-      List({ space: 0 }) {
+      List({ space: 0, scroller: this.leftScroller }) {
         ListItem() {
           Column()
             .width('100%')
@@ -2431,31 +2544,37 @@ struct SubjectDetailPage {
           this.buildHeroSection()
         }
         ListItem() {
-          this.buildSectionDivider()
+          this.buildSectionDivider(true)
         }
         ListItem() {
           this.buildCollectionSection()
         }
         ListItem() {
-          this.buildSectionDivider()
+          this.buildSectionDivider(true)
         }
         ListItem() {
           this.buildTagsSection()
         }
         ListItem() {
-          this.buildSectionDivider()
+          this.buildSectionDivider(true)
         }
         ListItem() {
           this.buildRatingSection()
         }
       }
-      .width('40%')
-      .constraintSize({ minWidth: 280, maxWidth: 440 })
+      .width('38%')
+      .constraintSize({ minWidth: 320, maxWidth: 420 })
       .height('100%')
       .clip(false)
       .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
+
+      Divider()
+        .vertical(true)
+        .strokeWidth(0.5)
+        .color($r('app.color.border_subtle'))
+        .height('100%')
 
       // Right column: 章节 + 简介 + 可配置排序板块
       List({ space: 0, scroller: this.scroller }) {
@@ -2485,7 +2604,6 @@ struct SubjectDetailPage {
           }
         }, (secKey: string) => `sec_d_${secKey}`)
       }
-      .width('100%')
       .layoutWeight(1)
       .height('100%')
       .clip(false)
@@ -2503,7 +2621,7 @@ struct SubjectDetailPage {
     HdsNavDestination() {
       Stack({ alignContent: Alignment.TopStart }) {
         Column() {
-          if (this.session.isWideScreen()) {
+          if (this.session.isSubjectDualPane()) {
             this.buildDualPaneBody()
           } else {
             this.buildSingleColumnBody()
@@ -2511,6 +2629,7 @@ struct SubjectDetailPage {
         }
         .width('100%')
         .height('100%')
+        .alignItems(HorizontalAlign.Center)
         .backgroundColor($r('app.color.bg_canvas'))
 
         // Separate 0x0 sibling anchor nodes so each bindSheet stays independent and declarative.
@@ -2518,23 +2637,21 @@ struct SubjectDetailPage {
           .width(0)
           .height(0)
           .hitTestBehavior(HitTestMode.None)
-          .bindSheet($$this.showSectionDetailSheet, this.buildSectionDetailSheet(), {
-            detents: this.session.sheetDetentOrder(),
-            dragBar: true,
-            showClose: true,
-            showInSubWindow: false,
-            title: { title: this.detailSheetTitle() },
-            systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
-            onDisappear: () => {
+          .bindSheet(
+            $$this.showSectionDetailSheet,
+            this.buildSectionDetailSheet(),
+            this.buildOverlaySheetOptions(this.detailSheetTitle(), () => {
               this.showSectionDetailSheet = false;
-            }
-          })
+            })
+          )
 
         Column()
           .width(0)
           .height(0)
           .hitTestBehavior(HitTestMode.None)
           .bindSheet($$this.showCollectSheet, this.buildCollectionSheet(), {
+            preferType: this.session.sheetPreferType(false),
+            radius: ImmersiveHelper.buildSheetRadius(),
             detents: [SheetSize.MEDIUM, SheetSize.LARGE],
             dragBar: true,
             showClose: false,
@@ -2549,6 +2666,8 @@ struct SubjectDetailPage {
           .height(0)
           .hitTestBehavior(HitTestMode.None)
           .bindSheet($$this.showEpisodeSheet, this.buildEpisodeSheet(), {
+            preferType: this.session.sheetPreferType(false),
+            radius: ImmersiveHelper.buildSheetRadius(),
             detents: [SheetSize.FIT_CONTENT, SheetSize.MEDIUM],
             dragBar: true,
             showClose: false,
@@ -2562,19 +2681,13 @@ struct SubjectDetailPage {
           .width(0)
           .height(0)
           .hitTestBehavior(HitTestMode.None)
-          .bindSheet($$this.showReaderSheet, this.buildReaderSheet(), {
-            detents: this.session.sheetDetentOrder(),
-            dragBar: true,
-            showClose: true,
-            showInSubWindow: false,
-            title: {
-              title: this.readerKind === 'blog' ? '日志详情' : '帖子详情'
-            },
-            systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
-            onDisappear: () => {
+          .bindSheet(
+            $$this.showReaderSheet,
+            this.buildReaderSheet(),
+            this.buildOverlaySheetOptions(this.readerKind === 'blog' ? '日志详情' : '帖子详情', () => {
               this.showReaderSheet = false;
-            }
-          })
+            })
+          )
       }
       .width('100%')
       .height('100%')
@@ -2600,7 +2713,7 @@ struct SubjectDetailPage {
       hideOffset: 0,
       hideRatio: 1.0
     })
-    .bindToScrollable([this.scroller])
+    .bindToScrollable(this.session.isSubjectDualPane() ? [this.leftScroller, this.scroller] : [this.scroller])
     .withTheme({ enableThemeColorMode: true })
     .backgroundColor($r('app.color.bg_canvas'))
     .systemTransition(this.session.settings.reduceMotion

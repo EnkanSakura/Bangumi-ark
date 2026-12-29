@@ -574,58 +574,77 @@ struct CapsuleCategoryPage {
     .alignItems(VerticalAlign.Top)
   }
 
+  private hasFeedItems(): boolean {
+    if (this.needsCookieAuth() || this.needsTokenAuth()) {
+      return false;
+    }
+    return this.currentState().items.length > 0;
+  }
+
+  @Builder
+  private buildTopSpacer() {
+    Column()
+      .width('100%')
+      .height(Math.max(0, this.topContentOffset + 8))
+  }
+
   @Builder
   private buildListFooter() {
-    if (this.currentState().isLoadingMore) {
-      Row({ space: 8 }) {
-        LoadingProgress()
-          .width(18)
-          .height(18)
-          .color(this.session.accentColor())
-        Text('正在加载更多动态…')
-          .fontSize(12)
-          .fontColor($r('app.color.text_tertiary'))
-      }
-      .width('100%')
-      .padding({ top: 14, bottom: 18 })
-      .justifyContent(FlexAlign.Center)
-    } else if (this.currentState().loadMoreError.length > 0) {
-      Column({ space: 8 }) {
-        Text(this.currentState().loadMoreError)
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-        Button('重试加载更多', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(32)
-          .fontSize(12)
+    Column() {
+      if (this.hasFeedItems()) {
+        if (this.currentState().isLoadingMore) {
+          Row({ space: 8 }) {
+            LoadingProgress()
+              .width(18)
+              .height(18)
+              .color(this.session.accentColor())
+            Text('正在加载更多动态…')
+              .fontSize(12)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+          .width('100%')
+          .padding({ top: 14, bottom: 18 })
+          .justifyContent(FlexAlign.Center)
+        } else if (this.currentState().loadMoreError.length > 0) {
+          Column({ space: 8 }) {
+            Text(this.currentState().loadMoreError)
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+            Button('重试加载更多', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+              .height(32)
+              .fontSize(12)
+              .onClick(() => {
+                this.vm.loadMore(this.categoryKey);
+              })
+          }
+          .width('100%')
+          .padding({ top: 12, bottom: 18 })
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.currentState().hasMore) {
+          Row() {
+            Text('上拉加载更多')
+              .fontSize(12)
+              .fontColor(this.session.accentStrongColor())
+          }
+          .width('100%')
+          .padding({ top: 12, bottom: 18 })
+          .justifyContent(FlexAlign.Center)
           .onClick(() => {
             this.vm.loadMore(this.categoryKey);
           })
+        } else {
+          Row() {
+            Text(this.footerEndText())
+              .fontSize(11)
+              .fontColor($r('app.color.text_tertiary'))
+          }
+          .width('100%')
+          .padding({ top: 12, bottom: 18 })
+          .justifyContent(FlexAlign.Center)
+        }
       }
-      .width('100%')
-      .padding({ top: 12, bottom: 18 })
-      .alignItems(HorizontalAlign.Center)
-    } else if (this.currentState().hasMore) {
-      Row() {
-        Text('上拉加载更多')
-          .fontSize(12)
-          .fontColor(this.session.accentStrongColor())
-      }
-      .width('100%')
-      .padding({ top: 12, bottom: 18 })
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => {
-        this.vm.loadMore(this.categoryKey);
-      })
-    } else {
-      Row() {
-        Text(this.footerEndText())
-          .fontSize(11)
-          .fontColor($r('app.color.text_tertiary'))
-      }
-      .width('100%')
-      .padding({ top: 12, bottom: 18 })
-      .justifyContent(FlexAlign.Center)
     }
+    .width('100%')
   }
 
   build() {
@@ -637,76 +656,113 @@ struct CapsuleCategoryPage {
       }
     }) {
       List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-        ListItem() {
-          Column()
-            .width('100%')
-            .height(Math.max(0, this.topContentOffset + 8 - this.session.settings.listSpace()))
-        }
-
-        if (this.needsCookieAuth()) {
-          ListItem() {
-            BgmEmptyView({
-              title: '需要登录网页版 Bangumi',
-              subtitle: this.cookiePromptSubtitle(),
-              actionLabel: '前往网页登录',
-              onAction: () => {
-                this.onOpenLogin();
-              }
-            })
-          }
-        } else if (this.needsTokenAuth()) {
-          ListItem() {
-            BgmEmptyView({
-              title: '需要绑定 Access Token',
-              subtitle: '查看「自己」的时间胶囊需先使用 Access Token 登录',
-              actionLabel: '前往设置绑定',
-              onAction: () => {
-                this.onOpenSettings();
-              }
-            })
-          }
-        } else if (this.currentState().errorMessage.length > 0 && this.currentState().items.length === 0) {
-          ListItem() {
-            BgmErrorView({
-              message: this.currentState().errorMessage,
-              onRetry: () => {
-                this.vm.loadFeed(this.vm.scope, this.categoryKey, false);
-              }
-            })
-          }
-        } else if ((this.currentState().isLoading || !this.currentState().initialized) && this.currentState().items.length === 0) {
-          ListItem() {
-            BgmLoadingView({ message: this.loadingMessage() })
-          }
-        } else if (this.currentState().items.length === 0) {
-          ListItem() {
-            BgmEmptyView({
-              title: this.emptyTitle(),
-              subtitle: '下拉刷新重新获取时间胶囊动态'
-            })
-          }
-        } else {
-          ForEach(this.currentState().items, (evt: TimelineEventItem) => {
+        ListItemGroup({
+          header: this.buildTopSpacer(),
+          footer: this.buildListFooter(),
+          space: this.session.settings.listSpace()
+        }) {
+          if (this.needsCookieAuth()) {
             ListItem() {
-              this.buildEventRow(evt)
+              Column() {
+                Column() {
+                  BgmEmptyView({
+                    title: '需要登录网页版 Bangumi',
+                    subtitle: this.cookiePromptSubtitle(),
+                    actionLabel: '前往网页登录',
+                    onAction: () => {
+                      this.onOpenLogin();
+                    }
+                  })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
             }
-            .padding({
-              left: DesignTokens.pageMargin(this.session.breakpoint),
-              right: DesignTokens.pageMargin(this.session.breakpoint)
-            })
-          }, (evt: TimelineEventItem) => `${this.vm.scope}_${this.categoryKey}_${evt.id}_${evt.timeText}_${evt.actionText.length}_${eventTargetsFingerprint(evt)}`)
-
-          ListItem() {
-            this.buildListFooter()
+          } else if (this.needsTokenAuth()) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmEmptyView({
+                    title: '需要绑定 Access Token',
+                    subtitle: '查看「自己」的时间胶囊需先使用 Access Token 登录',
+                    actionLabel: '前往设置绑定',
+                    onAction: () => {
+                      this.onOpenSettings();
+                    }
+                  })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+            }
+          } else if (this.currentState().errorMessage.length > 0 && this.currentState().items.length === 0) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmErrorView({
+                    message: this.currentState().errorMessage,
+                    onRetry: () => {
+                      this.vm.loadFeed(this.vm.scope, this.categoryKey, false);
+                    }
+                  })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+            }
+          } else if ((this.currentState().isLoading || !this.currentState().initialized) && this.currentState().items.length === 0) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmLoadingView({ message: this.loadingMessage() })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+            }
+          } else if (this.currentState().items.length === 0) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmEmptyView({
+                    title: this.emptyTitle(),
+                    subtitle: '下拉刷新重新获取时间胶囊动态'
+                  })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+            }
+          } else {
+            ForEach(this.currentState().items, (evt: TimelineEventItem) => {
+              ListItem() {
+                this.buildEventRow(evt)
+              }
+            }, (evt: TimelineEventItem) => `${this.vm.scope}_${this.categoryKey}_${evt.id}_${evt.timeText}_${evt.actionText.length}_${eventTargetsFingerprint(evt)}`)
           }
         }
       }
+      .lanes(this.hasFeedItems() && this.session.isContentWide() ? 2 : 1, 12)
       .width('100%')
       .height('100%')
-      .constraintSize({ maxWidth: 920 })
+      .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_GRID })
+      .padding({
+        left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        right: DesignTokens.pageMargin(this.session.contentBreakpoint)
+      })
       .clip(false)
       .cachedCount(3, true)
-      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
+      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight, this.session.hasBottomTabBar()))
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onReachEnd(() => {

@@ -65,10 +65,10 @@ struct GroupListPage {
   }
 
   private gridColumns(): number {
-    if (this.session.isLargeScreen()) {
+    if (this.session.isContentLarge()) {
       return 4;
     }
-    if (this.session.isWideScreen()) {
+    if (this.session.isContentWide()) {
       return 3;
     }
     return 2;
@@ -76,6 +76,23 @@ struct GroupListPage {
 
   private topBarHeight(): number {
     return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false);
+  }
+
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
   }
 
   @Builder
@@ -159,9 +176,8 @@ struct GroupListPage {
         .lanes(this.groups.length > 0 ? this.gridColumns() : 1, 10)
         .width('100%')
         .height('100%')
-        .constraintSize({ maxWidth: 1040 })
         .clip(false)
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({ left: this.leftGridPadding(), right: this.rightGridPadding() })
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })

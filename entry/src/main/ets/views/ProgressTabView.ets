@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { FilterOption } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
 import { EpisodeItem, SubjectItem } from '../model/BangumiModels';
@@ -66,9 +67,17 @@ struct ProgressFilterPage {
     return filtered;
   }
 
+  private hasCards(): boolean {
+    return this.currentState().cards.length > 0;
+  }
+
   @Builder
   private buildLegendBar() {
-    Row({ space: 12 }) {
+    Flex({
+      wrap: FlexWrap.Wrap,
+      alignItems: ItemAlign.Center,
+      space: { main: LengthMetrics.vp(12), cross: LengthMetrics.vp(6) }
+    }) {
       Row({ space: 4 }) {
         Column()
           .width(10)
@@ -110,7 +119,6 @@ struct ProgressFilterPage {
           .fontSize(11)
           .fontColor($r('app.color.text_tertiary'))
       }
-      Blank()
       Text('长按格子可批量')
         .fontSize(11)
         .fontColor(this.session.accentStrongColor())
@@ -120,15 +128,17 @@ struct ProgressFilterPage {
   }
 
   @Builder
-  private buildTopSpacerAndLegend() {
+  private buildTopHeader() {
     Column() {
       Column()
         .width('100%')
         .height(this.topContentOffset + 6)
-      this.buildLegendBar()
+      if (this.hasCards()) {
+        this.buildLegendBar()
+      }
     }
     .width('100%')
-    .padding({ bottom: this.session.settings.listSpace() })
+    .padding({ bottom: this.hasCards() ? this.session.settings.listSpace() : 0 })
   }
 
   @Builder
@@ -262,49 +272,61 @@ struct ProgressFilterPage {
         this.vm.refresh(this.isLocalMode ? undefined : this.pageIndex);
       }
     }) {
-      if ((this.currentState().isLoading || !this.currentState().initialized) && this.currentState().cards.length === 0) {
-        Scroll(this.scroller) {
-          BgmLoadingView({ message: '正在同步追番进度格子…' })
-        }
-        .padding({ top: this.topContentOffset + 6 })
-        .clip(false)
-        .width('100%')
-        .height('100%')
-      } else if (this.currentState().errorMessage.length > 0 && this.currentState().cards.length === 0) {
-        Scroll(this.scroller) {
-          BgmErrorView({
-            message: this.currentState().errorMessage,
-            onRetry: () => {
-              this.vm.refresh(this.isLocalMode ? undefined : this.pageIndex);
+      List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
+        ListItemGroup({ header: this.buildTopHeader(), space: this.session.settings.listSpace() }) {
+          if ((this.currentState().isLoading || !this.currentState().initialized) && this.currentState().cards.length === 0) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmLoadingView({ message: '正在同步追番进度格子…' })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
             }
-          })
-        }
-        .padding({ top: this.topContentOffset + 6 })
-        .clip(false)
-        .width('100%')
-        .height('100%')
-      } else if (this.currentState().cards.length === 0) {
-        Scroll(this.scroller) {
-          BgmEmptyView({
-            title: this.isLocalMode ? '还没有正在追的番剧' : '当前分类还没有追番条目',
-            subtitle: this.isLocalMode
-              ? '你可以一键导入今日热播新番体验五态进度格子，或在条目详情页加入追番（如需同步云端进度，可前往「时光机 → 应用设置」绑定账号）'
-              : '去「发现」逛逛每日放送或高分榜，将喜欢的作品标记为在看吧',
-            actionLabel: this.isLocalMode ? '导入今日热播新番体验' : '',
-            onAction: () => {
-              this.vm.importTodayPopularAnime().then((msg: string) => {
-                this.onShowToast(msg);
-              });
+          } else if (this.currentState().errorMessage.length > 0 && this.currentState().cards.length === 0) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmErrorView({
+                    message: this.currentState().errorMessage,
+                    onRetry: () => {
+                      this.vm.refresh(this.isLocalMode ? undefined : this.pageIndex);
+                    }
+                  })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
             }
-          })
-        }
-        .padding({ top: this.topContentOffset + 6 })
-        .clip(false)
-        .width('100%')
-        .height('100%')
-      } else {
-        List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-          ListItemGroup({ header: this.buildTopSpacerAndLegend(), space: this.session.settings.listSpace() }) {
+          } else if (this.currentState().cards.length === 0) {
+            ListItem() {
+              Column() {
+                Column() {
+                  BgmEmptyView({
+                    title: this.isLocalMode ? '还没有正在追的番剧' : '当前分类还没有追番条目',
+                    subtitle: this.isLocalMode
+                      ? '你可以一键导入今日热播新番体验五态进度格子，或在条目详情页加入追番（如需同步云端进度，可前往「时光机 → 应用设置」绑定账号）'
+                      : '去「发现」逛逛每日放送或高分榜，将喜欢的作品标记为在看吧',
+                    actionLabel: this.isLocalMode ? '导入今日热播新番体验' : '',
+                    onAction: () => {
+                      this.vm.importTodayPopularAnime().then((msg: string) => {
+                        this.onShowToast(msg);
+                      });
+                    }
+                  })
+                }
+                .width('100%')
+                .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Center)
+            }
+          } else {
             ForEach(this.currentState().cards, (card: ProgressSubjectCardVM) => {
               ListItem() {
                 this.buildProgressCard(card)
@@ -312,28 +334,29 @@ struct ProgressFilterPage {
             }, (card: ProgressSubjectCardVM) => `prog_${this.currentState().filterType}_${card.subjectId}_${card.watchedCount}_${card.episodes.length}_${this.session.settings.showUnairedEpisodes}`)
           }
         }
-        .lanes(this.session.isWideScreen() ? 2 : 1, 12)
-        .width('100%')
-        .height('100%')
-        .clip(false)
-        .cachedCount(3, true)
-        .padding({
-          left: DesignTokens.pageMargin(this.session.breakpoint),
-          right: DesignTokens.pageMargin(this.session.breakpoint)
-        })
-        .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-        .onDidScroll((scrollOffset: number) => {
-          if (!this.isLocalMode && this.vm.selectedFilterIndex !== this.pageIndex) {
-            return;
-          }
-          const curY: number = this.scroller.currentOffset()?.yOffset ?? 0;
-          this.scrollDetector.onDidScroll(scrollOffset, curY, (hidden: boolean) => {
-            this.session.setBarsHidden(hidden);
-          });
-        })
       }
+      .lanes(this.hasCards() && this.session.isContentWide() ? 2 : 1, 12)
+      .width('100%')
+      .height('100%')
+      .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_GRID })
+      .clip(false)
+      .cachedCount(3, true)
+      .padding({
+        left: DesignTokens.pageMargin(this.session.contentBreakpoint),
+        right: DesignTokens.pageMargin(this.session.contentBreakpoint)
+      })
+      .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight, this.session.hasBottomTabBar()))
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      .onDidScroll((scrollOffset: number) => {
+        if (!this.isLocalMode && this.vm.selectedFilterIndex !== this.pageIndex) {
+          return;
+        }
+        const curY: number = this.scroller.currentOffset()?.yOffset ?? 0;
+        this.scrollDetector.onDidScroll(scrollOffset, curY, (hidden: boolean) => {
+          this.session.setBarsHidden(hidden);
+        });
+      })
     }
   }
 }
@@ -499,8 +522,10 @@ export struct ProgressTabView {
     .clip(false)
     .width('100%')
     .height('100%')
-    .bindSheet(this.showEpisodeSheet, this.buildEpisodeSheet(), {
+    .bindSheet($$this.showEpisodeSheet, this.buildEpisodeSheet(), {
       detents: [SheetSize.FIT_CONTENT, SheetSize.MEDIUM],
+      preferType: this.session.sheetPreferType(false),
+      radius: ImmersiveHelper.buildSheetRadius(),
       dragBar: true,
       showClose: false,
       systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),

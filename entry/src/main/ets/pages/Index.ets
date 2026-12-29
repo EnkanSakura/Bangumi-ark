@@ -1,4 +1,4 @@
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import {
   BottomBuilderShowType,
   HdsAnimationMode,
@@ -44,6 +44,7 @@ import { TimeCapsuleTabView, buildSubjectStubFromTarget } from '../views/TimeCap
 import { ProgressTabView } from '../views/ProgressTabView';
 import { RakuenTabView } from '../views/RakuenTabView';
 import { TimelineTabView } from '../views/TimelineTabView';
+import { BgmAppIcon } from '../views/components/CommonComponents';
 
 function createScrollers(count: number): Scroller[] {
   const out: Scroller[] = [];
@@ -93,6 +94,9 @@ struct Index {
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   @Local currentTabIndex: number = 0;
   @Local isNavInteractive: boolean = true;
+  @Local navStackDepth: number = 0;
+  @Local titleBarResetPulse: boolean = false;
+  private titleBarResetTimer: number = -1;
 
   private discoverVM: DiscoverViewModel = new DiscoverViewModel();
   private capsuleVM: TimeCapsuleViewModel = new TimeCapsuleViewModel();
@@ -121,6 +125,18 @@ struct Index {
     this.progressFilterLabels = buildOptionLabels(this.progressVM.filterOptions);
     this.rakuenChannelLabels = buildOptionLabels(this.rakuenVM.channelOptions);
     this.boundScrollers = this.buildBoundScrollers();
+    this.navStack.setInterception({
+      willShow: (_from: NavDestinationContext | NavBar, to: NavDestinationContext | NavBar,
+        _operation: NavigationOperation, _isAnimated: boolean) => {
+        const nextDepth: number = to === 'navBar' ? 0 : Math.max(1, this.navStack.size());
+        this.updateNavStackDepth(nextDepth);
+      },
+      didShow: (_from: NavDestinationContext | NavBar, to: NavDestinationContext | NavBar,
+        _operation: NavigationOperation, _isAnimated: boolean) => {
+        const committedDepth: number = to === 'navBar' ? 0 : this.navStack.size();
+        this.updateNavStackDepth(committedDepth);
+      }
+    });
     const startTab: number = this.session.settings.rememberLastTab
       ? this.session.getLastTabIndex()
       : this.session.settings.defaultTabIndex;
@@ -128,9 +144,79 @@ struct Index {
     this.loadTabData(this.currentTabIndex);
   }
 
+  aboutToDisappear(): void {
+    if (this.titleBarResetTimer >= 0) {
+      clearTimeout(this.titleBarResetTimer);
+      this.titleBarResetTimer = -1;
+    }
+  }
+
+  private showSideRail(): boolean {
+    return !this.session.hasBottomTabBar() && this.navStackDepth === 0;
+  }
+
+  private shouldEnableDynamicHide(): boolean {
+    return !this.titleBarResetPulse &&
+      this.session.settings.autoHideBarsOnScroll &&
+      this.currentTabIndex !== 4;
+  }
+
+  private updateNavStackDepth(depth: number): void {
+    const normalized: number = depth > 0 ? depth : 0;
+    const prev: number = this.navStackDepth;
+    if (prev !== normalized) {
+      this.navStackDepth = normalized;
+    }
+    if (prev > 0 && normalized === 0) {
+      this.resetTitleBarAndBars();
+    }
+  }
+
+  private resetTitleBarAndBars(): void {
+    this.session.setBarsHidden(false);
+    if (this.session.hasBottomTabBar()) {
+      try {
+        this.hdsTabsController.applyShowAnimation(HdsAnimationMode.SCROLL_ANIMATION);
+      } catch (e) {
+        // Ignore if HdsTabs is not mounted yet
+      }
+    }
+    if (this.titleBarResetTimer >= 0) {
+      clearTimeout(this.titleBarResetTimer);
+      this.titleBarResetTimer = -1;
+    }
+    this.titleBarResetPulse = true;
+    this.titleBarResetTimer = setTimeout(() => {
+      this.titleBarResetTimer = -1;
+      this.titleBarResetPulse = false;
+    }, 80);
+  }
+
+  private buildSideRailMaterial(): uiMaterial.Material | undefined {
+    const styleKey: string = this.session.settings.materialStyle;
+    if (styleKey === 'off') {
+      return undefined;
+    }
+    let style: uiMaterial.ImmersiveStyle = uiMaterial.ImmersiveStyle.THIN;
+    if (styleKey === 'ultra_thin') {
+      style = uiMaterial.ImmersiveStyle.ULTRA_THIN;
+    } else if (styleKey === 'regular') {
+      style = uiMaterial.ImmersiveStyle.REGULAR;
+    }
+    try {
+      return new uiMaterial.ImmersiveMaterial({
+        style: style,
+        applyShadow: false,
+        interactive: false
+      });
+    } catch (e) {
+      return undefined;
+    }
+  }
+
   @Monitor('session.barsHidden')
   onBarsHiddenChange(): void {
-    if (this.session.isWideScreen()) {
+    if (!this.session.hasBottomTabBar()) {
       return;
     }
     try {
@@ -142,6 +228,11 @@ struct Index {
     } catch (e) {
       // Ignore if controller is not mounted yet
     }
+  }
+
+  @Monitor('session.windowBreakpoint')
+  onWindowBreakpointChanged(): void {
+    this.resetTitleBarAndBars();
   }
 
   @Monitor('session.settingsVersion')
@@ -325,14 +416,17 @@ struct Index {
   private switchTab(index: number): void {
     this.currentTabIndex = index;
     this.session.saveLastTabIndex(index);
-    this.session.setBarsHidden(false);
     if (this.navStack.size() > 0) {
       this.navStack.clear();
     }
-    try {
-      this.hdsTabsController.changeIndex(index);
-    } catch (e) {
-      // Ignore if side rail mode
+    this.updateNavStackDepth(0);
+    this.resetTitleBarAndBars();
+    if (this.session.hasBottomTabBar()) {
+      try {
+        this.hdsTabsController.changeIndex(index);
+      } catch (e) {
+        // Ignore if HdsTabs is not mounted yet
+      }
     }
     this.loadTabData(index);
   }
@@ -466,7 +560,7 @@ struct Index {
     }
     .width('100%')
     .height(56)
-    .padding({ right: DesignTokens.pageMargin(this.session.breakpoint) })
+    .padding({ right: DesignTokens.pageMargin(this.session.contentBreakpoint) })
     .alignItems(VerticalAlign.Center)
     .hitTestBehavior(HitTestMode.Transparent)
   }
@@ -571,116 +665,93 @@ struct Index {
 
   @Builder
   private buildSideRailButton(index: number, title: string, normalSymbol: Resource, activeSymbol: Resource) {
-    if (this.session.isLargeScreen()) {
-      Row({ space: 10 }) {
-        SymbolGlyph(this.currentTabIndex === index ? activeSymbol : normalSymbol)
-          .fontSize(20)
-          .fontColor([this.currentTabIndex === index ? this.session.accentStrongColor() : $r('app.color.text_secondary')])
-        Text(title)
-          .fontSize(14)
-          .fontWeight(this.currentTabIndex === index ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(this.currentTabIndex === index ? this.session.accentStrongColor() : $r('app.color.text_secondary'))
-      }
-      .width('100%')
-      .height(44)
-      .padding({ left: 14, right: 14 })
-      .backgroundColor(this.currentTabIndex === index ? this.session.accentSoftColor() : Color.Transparent)
-      .borderRadius(DesignTokens.RADIUS_SM)
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        this.switchTab(index);
-      })
-    } else {
-      Column({ space: 4 }) {
-        SymbolGlyph(this.currentTabIndex === index ? activeSymbol : normalSymbol)
-          .fontSize(22)
-          .fontColor([this.currentTabIndex === index ? this.session.accentStrongColor() : $r('app.color.text_secondary')])
-        Text(title)
-          .fontSize(11)
-          .fontWeight(this.currentTabIndex === index ? FontWeight.Bold : FontWeight.Regular)
-          .fontColor(this.currentTabIndex === index ? this.session.accentStrongColor() : $r('app.color.text_secondary'))
-      }
-      .width(64)
-      .height(54)
-      .backgroundColor(this.currentTabIndex === index ? this.session.accentSoftColor() : Color.Transparent)
-      .borderRadius(DesignTokens.RADIUS_SM)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
-      .onClick(() => {
-        this.switchTab(index);
-      })
+    Row({ space: 10 }) {
+      SymbolGlyph(this.currentTabIndex === index ? activeSymbol : normalSymbol)
+        .fontSize(20)
+        .fontColor([this.currentTabIndex === index ? this.session.accentStrongColor() : $r('app.color.text_secondary')])
+      Text(title)
+        .fontSize(14)
+        .fontWeight(this.currentTabIndex === index ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(this.currentTabIndex === index ? this.session.accentStrongColor() : $r('app.color.text_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
+    .width('100%')
+    .height(44)
+    .padding({ left: 14, right: 14 })
+    .backgroundColor(this.currentTabIndex === index ? this.session.accentSoftColor() : Color.Transparent)
+    .borderRadius(DesignTokens.RADIUS_SM)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.switchTab(index);
+    })
   }
 
   @Builder
   private buildSideRail() {
-    Column({ space: 8 }) {
-      if (this.session.isLargeScreen()) {
-        Row({ space: 10 }) {
-          Image($r('app.media.icon'))
-            .width(34)
-            .height(34)
-            .borderRadius(9)
-            .objectFit(ImageFit.Cover)
-          Column({ space: 1 }) {
-            Text('BangumiArk')
-              .fontSize(15)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.text_primary'))
-              .maxLines(1)
-            Text('番组计划')
-              .fontSize(11)
-              .fontColor(this.session.accentStrongColor())
+    Column() {
+      Scroll() {
+        Column({ space: 8 }) {
+          Row({ space: 10 }) {
+            BgmAppIcon({ iconSize: 34, iconRadius: 9 })
+            Column({ space: 1 }) {
+              Text('BangumiArk')
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+                .maxLines(1)
+              Text('番组计划')
+                .fontSize(11)
+                .fontColor(this.session.accentStrongColor())
+            }
+            .alignItems(HorizontalAlign.Start)
           }
-          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .padding({ left: 8, right: 8, bottom: 10 })
+
+          this.buildSideRailButton(0, '发现', $r('sys.symbol.compass_circle'), $r('sys.symbol.compass_circle_fill'))
+          this.buildSideRailButton(1, '时间胶囊', $r('sys.symbol.worldclock'), $r('sys.symbol.worldclock_fill'))
+          this.buildSideRailButton(2, '进度', $r('sys.symbol.square_grid_2x2'), $r('sys.symbol.checkmark_circle_fill'))
+          this.buildSideRailButton(3, '超展开', $r('sys.symbol.message'), $r('sys.symbol.message_fill'))
+          this.buildSideRailButton(4, '时光机', $r('sys.symbol.clock'), $r('sys.symbol.clock_fill'))
         }
         .width('100%')
-        .padding({ left: 8, right: 8, bottom: 14 })
-      } else {
-        Image($r('app.media.icon'))
-          .width(38)
-          .height(38)
-          .borderRadius(11)
-          .objectFit(ImageFit.Cover)
-          .margin({ bottom: 12 })
+        .alignItems(HorizontalAlign.Center)
       }
-
-      this.buildSideRailButton(0, '发现', $r('sys.symbol.compass_circle'), $r('sys.symbol.compass_circle_fill'))
-      this.buildSideRailButton(1, '时间胶囊', $r('sys.symbol.worldclock'), $r('sys.symbol.worldclock_fill'))
-      this.buildSideRailButton(2, '进度', $r('sys.symbol.square_grid_2x2'), $r('sys.symbol.checkmark_circle_fill'))
-      this.buildSideRailButton(3, '超展开', $r('sys.symbol.message'), $r('sys.symbol.message_fill'))
-      this.buildSideRailButton(4, '时光机', $r('sys.symbol.clock'), $r('sys.symbol.clock_fill'))
-
-      Blank()
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+      .align(Alignment.Top)
 
       Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Row({ space: 6 }) {
           SymbolGlyph($r('sys.symbol.gearshape'))
             .fontSize(18)
             .fontColor([this.session.accentStrongColor()])
-          if (this.session.isLargeScreen()) {
-            Text('应用设置')
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-          }
+          Text('应用设置')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
         }
       }
-      .width(this.session.isLargeScreen() ? '100%' : 44)
+      .width('100%')
       .height(42)
+      .margin({ top: 10 })
       .onClick(() => {
         this.openSettings();
       })
     }
-    .width(this.session.isLargeScreen() ? 168 : 84)
+    .width(168 + this.session.leftAvoidWidth)
     .height('100%')
     .padding({
-      top: this.session.topAvoidHeight + 14,
-      bottom: this.session.bottomAvoidHeight + 14,
-      left: 10,
+      top: Math.max(DesignTokens.SPACE_LG, this.session.topAvoidHeight + 12),
+      bottom: Math.max(DesignTokens.SPACE_LG, this.session.bottomAvoidHeight + 12),
+      left: 10 + this.session.leftAvoidWidth,
       right: 10
     })
-    .backgroundColor($r('app.color.bg_surface'))
+    .backgroundColor(this.session.settings.materialStyle === 'off' ? $r('app.color.bg_surface') : Color.Transparent)
+    .systemMaterial(this.buildSideRailMaterial())
     .alignItems(HorizontalAlign.Center)
   }
 
@@ -786,7 +857,8 @@ struct Index {
     })
     .onChange((index: number) => {
       this.currentTabIndex = index;
-      this.session.setBarsHidden(false);
+      this.session.saveLastTabIndex(index);
+      this.resetTitleBarAndBars();
       this.loadTabData(index);
     })
     .width('100%')
@@ -876,7 +948,7 @@ struct Index {
   build() {
     WithTheme({ theme: this.session.activeCustomTheme }) {
       Row() {
-        if (this.session.isWideScreen()) {
+        if (this.showSideRail()) {
           this.buildSideRail()
           Divider()
             .vertical(true)
@@ -885,7 +957,7 @@ struct Index {
         }
 
         HdsNavigation(this.navStack) {
-          if (this.session.isWideScreen()) {
+          if (!this.session.hasBottomTabBar()) {
             this.buildWideScreenTabBody()
           } else {
             this.buildPhoneFloatingTabs()
@@ -895,15 +967,19 @@ struct Index {
         .titleMode(HdsNavigationTitleMode.MINI)
         .hideBackButton(true)
         .hideToolBar(true)
+        .hideTitleBar(false, false)
         .titleBar(this.buildCurrentTitleBarOptions())
         .bindToScrollable(this.boundScrollers)
         .dynamicHideTitleBar({
-          hideTitleArea: this.session.settings.autoHideBarsOnScroll,
-          hideBottomBuilder: this.session.settings.autoHideBarsOnScroll,
+          hideTitleArea: this.shouldEnableDynamicHide(),
+          hideBottomBuilder: this.shouldEnableDynamicHide(),
           hideStatusBar: false,
           mode: HideMode.SCROLL_UP,
           hideOffset: 0,
           hideRatio: 1.0
+        })
+        .onNavBarStateChange((isVisible: boolean) => {
+          this.updateNavStackDepth(isVisible ? 0 : Math.max(1, this.navStack.size()));
         })
         .withTheme({ enableThemeColorMode: true })
         .enabled(this.isNavInteractive)
@@ -911,6 +987,10 @@ struct Index {
           const originX: number = typeof newArea.globalPosition.x === 'number' ? newArea.globalPosition.x : 0;
           const originY: number = typeof newArea.globalPosition.y === 'number' ? newArea.globalPosition.y : 0;
           LongTakeTransitionManager.getInstance().updateHostOrigin(originX, originY);
+          const contentW: number = typeof newArea.width === 'number' ? newArea.width : Number(newArea.width);
+          if (!Number.isNaN(contentW) && contentW > 0) {
+            this.session.syncContentWidth(contentW);
+          }
         })
         .customNavContentTransition((from: NavContentInfo, to: NavContentInfo, operation: NavigationOperation) => {
           return LongTakeTransitionManager.getInstance().createCustomTransition(

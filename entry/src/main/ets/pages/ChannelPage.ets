@@ -31,12 +31,79 @@ export function ChannelPageBuilder() {
   ChannelPage()
 }
 
+class ChannelBlogPairRow {
+  readonly key: string;
+  readonly items: ChannelBlogItem[];
+
+  constructor(key: string, items: ChannelBlogItem[]) {
+    this.key = key;
+    this.items = items;
+  }
+}
+
+class ChannelDiscussPairRow {
+  readonly key: string;
+  readonly items: ChannelDiscussItem[];
+
+  constructor(key: string, items: ChannelDiscussItem[]) {
+    this.key = key;
+    this.items = items;
+  }
+}
+
 @ComponentV2
 struct ChannelPage {
   private navPathStack: NavPathStack = new NavPathStack();
   private scroller: Scroller = new Scroller();
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   @Local vm: ChannelViewModel = new ChannelViewModel();
+
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftSidePadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightSidePadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
+  private blogPairRows(): ChannelBlogPairRow[] {
+    const list: ChannelBlogItem[] = this.vm.data.blogs.slice(0, 6);
+    const rows: ChannelBlogPairRow[] = [];
+    for (let i: number = 0; i < list.length; i += 2) {
+      if (i + 1 < list.length) {
+        const pair: ChannelBlogItem[] = [list[i], list[i + 1]];
+        rows.push(new ChannelBlogPairRow(`cbp_${list[i].id}_${list[i + 1].id}`, pair));
+      } else {
+        const single: ChannelBlogItem[] = [list[i]];
+        rows.push(new ChannelBlogPairRow(`cbp_${list[i].id}_solo`, single));
+      }
+    }
+    return rows;
+  }
+
+  private discussPairRows(): ChannelDiscussPairRow[] {
+    const list: ChannelDiscussItem[] = this.vm.data.discuss.slice(0, 12);
+    const rows: ChannelDiscussPairRow[] = [];
+    for (let i: number = 0; i < list.length; i += 2) {
+      if (i + 1 < list.length) {
+        const pair: ChannelDiscussItem[] = [list[i], list[i + 1]];
+        rows.push(new ChannelDiscussPairRow(`cdp_${list[i].topicId}_${list[i + 1].topicId}`, pair));
+      } else {
+        const single: ChannelDiscussItem[] = [list[i]];
+        rows.push(new ChannelDiscussPairRow(`cdp_${list[i].topicId}_solo`, single));
+      }
+    }
+    return rows;
+  }
 
   private openSubject(subjectId: number, titleHint: string, coverHint: string, cardId: string, radiusVp: number): void {
     if (subjectId <= 0) {
@@ -163,7 +230,7 @@ struct ChannelPage {
         Blank()
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 0, bottom: 2 })
+      .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 0, bottom: 2 })
       .alignItems(VerticalAlign.Bottom)
 
       if (this.vm.isLoading && this.vm.data.rank.length === 0) {
@@ -179,15 +246,15 @@ struct ChannelPage {
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
-        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
-        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentStartOffset(this.leftSidePadding())
+        .contentEndOffset(this.rightSidePadding())
         .width('100%')
         .height(202)
       } else {
         Text('暂无注目榜数据')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 10 })
+          .padding({ left: this.leftSidePadding(), bottom: 10 })
       }
     }
     .width('100%')
@@ -224,7 +291,7 @@ struct ChannelPage {
         }
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 4, bottom: 2 })
       .alignItems(VerticalAlign.Center)
 
       if (this.vm.isLoading && this.vm.data.friends.length === 0) {
@@ -268,8 +335,8 @@ struct ChannelPage {
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring)
-        .contentStartOffset(DesignTokens.pageMargin(this.session.breakpoint))
-        .contentEndOffset(DesignTokens.pageMargin(this.session.breakpoint))
+        .contentStartOffset(this.leftSidePadding())
+        .contentEndOffset(this.rightSidePadding())
         .width('100%')
         .height(152)
       } else {
@@ -287,7 +354,7 @@ struct ChannelPage {
             })
         }
         .width('100%')
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 6, bottom: 8 })
+        .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 6, bottom: 8 })
         .alignItems(HorizontalAlign.Start)
       }
     }
@@ -297,7 +364,7 @@ struct ChannelPage {
   }
 
   @Builder
-  private buildBlogRow(blog: ChannelBlogItem) {
+  private buildBlogRowInner(blog: ChannelBlogItem) {
     Row({ space: 12 }) {
       if (blog.coverUrl.length > 0) {
         BgmNetworkImage({
@@ -329,6 +396,9 @@ struct ChannelPage {
             Text(blog.authorName)
               .fontSize(11)
               .fontColor(this.session.accentStrongColor())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: this.session.isContentWide() ? 150 : 100 })
           }
           if (blog.subjectTitle.length > 0) {
             Text(`· ${blog.subjectTitle}`)
@@ -344,6 +414,8 @@ struct ChannelPage {
             Text(blog.replyText)
               .fontSize(11)
               .fontColor($r('app.color.text_tertiary'))
+              .maxLines(1)
+              .flexShrink(0)
           }
         }
         .width('100%')
@@ -352,7 +424,33 @@ struct ChannelPage {
       .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 10, bottom: 10 })
+  }
+
+  @Builder
+  private buildBlogRow(blog: ChannelBlogItem) {
+    Column() {
+      this.buildBlogRowInner(blog)
+    }
+    .width('100%')
+    .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 10, bottom: 10 })
+    .onClick(() => {
+      if (blog.id.length > 0) {
+        this.openBlogDetail(blog);
+      } else if (blog.subjectId > 0) {
+        this.openSubject(blog.subjectId, blog.subjectTitle, blog.coverUrl, '', DesignTokens.RADIUS_MD);
+      }
+    })
+  }
+
+  @Builder
+  private buildBlogCard(blog: ChannelBlogItem) {
+    Column() {
+      this.buildBlogRowInner(blog)
+    }
+    .width('100%')
+    .padding(this.session.settings.cardPadding())
+    .backgroundColor($r('app.color.bg_surface'))
+    .borderRadius(DesignTokens.RADIUS_MD)
     .onClick(() => {
       if (blog.id.length > 0) {
         this.openBlogDetail(blog);
@@ -380,7 +478,7 @@ struct ChannelPage {
           })
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 4, bottom: 2 })
       .alignItems(VerticalAlign.Bottom)
 
       if (this.vm.isLoading && this.vm.data.blogs.length === 0) {
@@ -389,7 +487,31 @@ struct ChannelPage {
         Text('暂无最新日志')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 8 })
+          .padding({ left: this.leftSidePadding(), bottom: 8 })
+      } else if (this.session.isContentWide()) {
+        Column({ space: 10 }) {
+          ForEach(this.blogPairRows(), (pair: ChannelBlogPairRow) => {
+            Row({ space: 12 }) {
+              Column() {
+                this.buildBlogCard(pair.items[0])
+              }
+              .layoutWeight(1)
+
+              if (pair.items.length > 1) {
+                Column() {
+                  this.buildBlogCard(pair.items[1])
+                }
+                .layoutWeight(1)
+              } else {
+                Blank().layoutWeight(1)
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+          }, (pair: ChannelBlogPairRow) => pair.key)
+        }
+        .width('100%')
+        .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 4, bottom: 4 })
       } else {
         ForEach(this.vm.data.blogs.slice(0, 6), (blog: ChannelBlogItem, idx: number) => {
           Column() {
@@ -398,7 +520,7 @@ struct ChannelPage {
               Divider()
                 .strokeWidth(0.5)
                 .color($r('app.color.border_subtle'))
-                .margin({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+                .margin({ left: this.leftSidePadding(), right: this.rightSidePadding() })
             }
           }
         }, (blog: ChannelBlogItem) => `cb_${blog.id}`)
@@ -407,6 +529,75 @@ struct ChannelPage {
     .width('100%')
     .padding({ top: 4, bottom: 6 })
     .backgroundColor(Color.Transparent)
+  }
+
+  @Builder
+  private buildDiscussRowInner(item: ChannelDiscussItem) {
+    Row({ space: 10 }) {
+      Column({ space: 4 }) {
+        Text(item.title)
+          .fontSize(this.session.settings.scaledFont(14))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row({ space: 6 }) {
+          if (item.subjectTitle.length > 0) {
+            Text(item.subjectTitle)
+              .fontSize(11)
+              .fontColor($r('app.color.bgm_blue'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: this.session.isContentWide() ? 220 : 140 })
+          }
+          if (item.userName.length > 0) {
+            Text(item.subjectTitle.length > 0 ? `· ${item.userName}` : item.userName)
+              .fontSize(11)
+              .fontColor($r('app.color.text_tertiary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          } else {
+            Blank()
+          }
+          if (item.timeText.length > 0) {
+            Text(item.timeText)
+              .fontSize(11)
+              .fontColor($r('app.color.text_tertiary'))
+              .maxLines(1)
+              .flexShrink(0)
+          }
+        }
+        .width('100%')
+        .clip(true)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Text(`+${item.replyCount}`)
+        .fontSize(11)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.session.accentStrongColor())
+        .backgroundColor(this.session.accentSoftColor())
+        .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+        .borderRadius(DesignTokens.RADIUS_PILL)
+        .flexShrink(0)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private buildDiscussCard(item: ChannelDiscussItem) {
+    Column() {
+      this.buildDiscussRowInner(item)
+    }
+    .width('100%')
+    .padding(this.session.settings.cardPadding())
+    .backgroundColor($r('app.color.bg_surface'))
+    .borderRadius(DesignTokens.RADIUS_MD)
+    .onClick(() => {
+      this.openTopic(item);
+    })
   }
 
   @Builder
@@ -423,7 +614,7 @@ struct ChannelPage {
         Blank()
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 4, bottom: 2 })
       .alignItems(VerticalAlign.Bottom)
 
       if (this.vm.isLoading && this.vm.data.discuss.length === 0) {
@@ -432,61 +623,39 @@ struct ChannelPage {
         Text('暂无最新帖子')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 8 })
+          .padding({ left: this.leftSidePadding(), bottom: 8 })
+      } else if (this.session.isContentWide()) {
+        Column({ space: 10 }) {
+          ForEach(this.discussPairRows(), (pair: ChannelDiscussPairRow) => {
+            Row({ space: 12 }) {
+              Column() {
+                this.buildDiscussCard(pair.items[0])
+              }
+              .layoutWeight(1)
+
+              if (pair.items.length > 1) {
+                Column() {
+                  this.buildDiscussCard(pair.items[1])
+                }
+                .layoutWeight(1)
+              } else {
+                Blank().layoutWeight(1)
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+          }, (pair: ChannelDiscussPairRow) => pair.key)
+        }
+        .width('100%')
+        .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 4, bottom: 4 })
       } else {
         ForEach(this.vm.data.discuss.slice(0, 12), (item: ChannelDiscussItem, idx: number) => {
           Column() {
-            Row({ space: 10 }) {
-              Column({ space: 4 }) {
-                Text(item.title)
-                  .fontSize(this.session.settings.scaledFont(14))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary'))
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Row({ space: 6 }) {
-                  if (item.subjectTitle.length > 0) {
-                    Text(item.subjectTitle)
-                      .fontSize(11)
-                      .fontColor($r('app.color.bgm_blue'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .constraintSize({ maxWidth: 140 })
-                  }
-                  if (item.userName.length > 0) {
-                    Text(item.subjectTitle.length > 0 ? `· ${item.userName}` : item.userName)
-                      .fontSize(11)
-                      .fontColor($r('app.color.text_tertiary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
-                  } else {
-                    Blank()
-                  }
-                  if (item.timeText.length > 0) {
-                    Text(item.timeText)
-                      .fontSize(11)
-                      .fontColor($r('app.color.text_tertiary'))
-                      .maxLines(1)
-                      .flexShrink(0)
-                  }
-                }
-                .width('100%')
-                .clip(true)
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              Text(`+${item.replyCount}`)
-                .fontSize(11)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.session.accentStrongColor())
-                .backgroundColor(this.session.accentSoftColor())
-                .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-                .borderRadius(DesignTokens.RADIUS_PILL)
+            Column() {
+              this.buildDiscussRowInner(item)
             }
             .width('100%')
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 10, bottom: 10 })
+            .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 10, bottom: 10 })
             .onClick(() => {
               this.openTopic(item);
             })
@@ -495,7 +664,7 @@ struct ChannelPage {
               Divider()
                 .strokeWidth(0.5)
                 .color($r('app.color.border_subtle'))
-                .margin({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+                .margin({ left: this.leftSidePadding(), right: this.rightSidePadding() })
             }
           }
         }, (item: ChannelDiscussItem) => `cd_${item.topicId}`)
@@ -520,7 +689,7 @@ struct ChannelPage {
         Blank()
       }
       .width('100%')
-      .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+      .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), top: 4, bottom: 2 })
       .alignItems(VerticalAlign.Bottom)
 
       if (this.vm.isLoading && this.vm.data.tags.length === 0) {
@@ -529,7 +698,7 @@ struct ChannelPage {
         Text('暂无热门标签')
           .fontSize(12)
           .fontColor($r('app.color.text_tertiary'))
-          .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), bottom: 8 })
+          .padding({ left: this.leftSidePadding(), bottom: 8 })
       } else {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.vm.data.tags, (tag: ChannelTagItem) => {
@@ -546,7 +715,7 @@ struct ChannelPage {
           }, (tag: ChannelTagItem) => `ctag_${tag.name}`)
         }
         .width('100%')
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), bottom: 6 })
+        .padding({ left: this.leftSidePadding(), right: this.rightSidePadding(), bottom: 6 })
       }
     }
     .width('100%')
@@ -626,7 +795,6 @@ struct ChannelPage {
         }
         .width('100%')
         .height('100%')
-        .constraintSize({ maxWidth: 960 })
         .clip(false)
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)

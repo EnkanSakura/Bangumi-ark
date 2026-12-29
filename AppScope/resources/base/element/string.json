@@ -3,6 +3,10 @@
     {
       "name": "app_name",
       "value": "BangumiArk"
+    },
+    {
+      "name": "vendor",
+      "value": "$string:app_name"
     }
   ]
 }

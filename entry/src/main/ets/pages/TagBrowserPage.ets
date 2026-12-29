@@ -127,6 +127,74 @@ struct TagBrowserPage {
     this.navPathStack.pushPathByName(RouteNames.SUBJECT_DETAIL, param);
   }
 
+  private topBarHeight(): number {
+    return ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true);
+  }
+
+  private baseGridSidePadding(): number {
+    const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
+    const avail: number = this.session.contentWidthVp;
+    if (avail > DesignTokens.CONTENT_MAX_WIDTH_GRID + margin * 2) {
+      return Math.floor((avail - DesignTokens.CONTENT_MAX_WIDTH_GRID) / 2);
+    }
+    return margin;
+  }
+
+  private leftGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.leftAvoidWidth);
+  }
+
+  private rightGridPadding(): number {
+    return Math.max(this.baseGridSidePadding(), this.session.rightAvoidWidth);
+  }
+
+  private useTwoLanes(): boolean {
+    return this.activeTag.length > 0 && this.subjects.length > 0 && this.session.isContentWide();
+  }
+
+  @Builder
+  private buildTagSearchHeader() {
+    Column() {
+      Column()
+        .width('100%')
+        .height(this.topBarHeight() + 4)
+
+      Column() {
+        Row({ space: 8 }) {
+          Search({ value: this.searchText, placeholder: '输入标签名称直接检索…' })
+            .layoutWeight(1)
+            .height(40)
+            .caretStyle({ color: this.session.accentColor() })
+            .cancelButton({ style: CancelButtonStyle.INPUT })
+            .onChange((val: string) => {
+              this.searchText = val;
+            })
+            .onSubmit((val: string) => {
+              this.loadSubjectsForTag(val);
+            })
+
+          if (this.activeTag.length > 0) {
+            Button('返回标签云', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+              .height(36)
+              .fontSize(12)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => {
+                this.activeTag = '';
+                this.subjects = [];
+                this.total = 0;
+              })
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_READ })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
+      .padding({ top: 4, bottom: this.session.settings.listSpace() })
+    }
+    .width('100%')
+  }
+
   @Builder
   private buildChannelBar() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -159,7 +227,7 @@ struct TagBrowserPage {
     HdsNavDestination() {
       BgmImmersiveRefresh({
         refreshing: this.isRefreshing,
-        topOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
+        topOffset: this.topBarHeight(),
         onRefresh: () => {
           this.isRefreshing = true;
           if (this.activeTag.length > 0) {
@@ -170,118 +238,92 @@ struct TagBrowserPage {
         }
       }) {
         List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
-          ListItem() {
-            Column()
-              .width('100%')
-              .height(Math.max(0, ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true) + 4 - this.session.settings.listSpace()))
-          }
-
-          ListItem() {
-            Row({ space: 8 }) {
-              Search({ value: this.searchText, placeholder: '输入标签名称直接检索…' })
-                .layoutWeight(1)
-                .height(40)
-                .caretStyle({ color: this.session.accentColor() })
-                .cancelButton({ style: CancelButtonStyle.INPUT })
-                .onChange((val: string) => {
-                  this.searchText = val;
-                })
-                .onSubmit((val: string) => {
-                  this.loadSubjectsForTag(val);
-                })
-
-              if (this.activeTag.length > 0) {
-                Button('返回标签云', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                  .height(36)
-                  .fontSize(12)
-                  .padding({ left: 12, right: 12 })
-                  .onClick(() => {
-                    this.activeTag = '';
-                    this.subjects = [];
-                    this.total = 0;
-                  })
-              }
-            }
-            .width('100%')
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
-          }
-
-          if (this.activeTag.length > 0) {
-            if (this.isLoadingSubjects && this.subjects.length === 0) {
-              ListItem() {
-                BgmLoadingView({ message: `正在检索标签「${this.activeTag}」…` })
-              }
-            } else if (this.errorMessage.length > 0 && this.subjects.length === 0) {
-              ListItem() {
-                BgmErrorView({
-                  message: this.errorMessage,
-                  onRetry: () => {
-                    this.loadSubjectsForTag(this.activeTag);
-                  }
-                })
-              }
-            } else if (this.subjects.length === 0) {
-              ListItem() {
-                BgmEmptyView({ title: `标签「${this.activeTag}」暂无结果`, subtitle: '可尝试其他标签或切换频道' })
-              }
-            } else {
-              ForEach(this.subjects, (item: SubjectItem, idx: number) => {
+          ListItemGroup({
+            header: this.buildTagSearchHeader(),
+            space: this.session.settings.listSpace()
+          }) {
+            if (this.activeTag.length > 0) {
+              if (this.isLoadingSubjects && this.subjects.length === 0) {
                 ListItem() {
-                  SubjectRankRow({
-                    subject: item,
-                    displayOrder: idx + 1,
-                    cardIdPrefix: 'tagsub',
-                    onTapSubject: (s: SubjectItem, cardId: string) => {
-                      this.openSubject(s, cardId);
+                  BgmLoadingView({ message: `正在检索标签「${this.activeTag}」…` })
+                }
+              } else if (this.errorMessage.length > 0 && this.subjects.length === 0) {
+                ListItem() {
+                  BgmErrorView({
+                    message: this.errorMessage,
+                    onRetry: () => {
+                      this.loadSubjectsForTag(this.activeTag);
                     }
                   })
                 }
-                .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-              }, (item: SubjectItem) => `tagsub_${item.id}`)
-            }
-          } else {
-            if (this.isLoadingTags && this.tags.length === 0) {
-              ListItem() {
-                BgmLoadingView({ message: `加载${ChannelMeta.slugToLabel(this.channelSlug)}热门标签云…` })
-              }
-            } else if (this.errorMessage.length > 0 && this.tags.length === 0) {
-              ListItem() {
-                BgmErrorView({
-                  message: this.errorMessage,
-                  onRetry: () => {
-                    this.loadTags();
+              } else if (this.subjects.length === 0) {
+                ListItem() {
+                  BgmEmptyView({ title: `标签「${this.activeTag}」暂无结果`, subtitle: '可尝试其他标签或切换频道' })
+                }
+              } else {
+                ForEach(this.subjects, (item: SubjectItem, idx: number) => {
+                  ListItem() {
+                    SubjectRankRow({
+                      subject: item,
+                      displayOrder: idx + 1,
+                      cardIdPrefix: 'tagsub',
+                      onTapSubject: (s: SubjectItem, cardId: string) => {
+                        this.openSubject(s, cardId);
+                      }
+                    })
                   }
-                })
+                }, (item: SubjectItem) => `tagsub_${item.id}`)
               }
             } else {
-              ListItem() {
-                Flex({ wrap: FlexWrap.Wrap }) {
-                  ForEach(this.tags, (tag: ChannelTagItem) => {
-                    Button(tag.count > 0 ? `${tag.name} ${tag.count}` : tag.name, {
-                      type: ButtonType.Capsule,
-                      buttonStyle: ButtonStyleMode.NORMAL
-                    })
-                      .height(34)
-                      .fontSize(tag.level <= 2 ? 13 : 12)
-                      .fontWeight(tag.level <= 2 ? FontWeight.Bold : FontWeight.Medium)
-                      .fontColor(tag.level <= 2 ? this.session.accentStrongColor() : $r('app.color.text_primary'))
-                      .backgroundColor(tag.level <= 2 ? this.session.accentSoftColor() : $r('app.color.bg_surface'))
-                      .padding({ left: 12, right: 12 })
-                      .margin({ right: 8, bottom: 8 })
-                      .onClick(() => {
-                        this.searchText = tag.name;
-                        this.loadSubjectsForTag(tag.name);
-                      })
-                  }, (tag: ChannelTagItem) => `tc_${this.channelSlug}_${tag.name}`)
+              if (this.isLoadingTags && this.tags.length === 0) {
+                ListItem() {
+                  BgmLoadingView({ message: `加载${ChannelMeta.slugToLabel(this.channelSlug)}热门标签云…` })
                 }
-                .width('100%')
-                .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+              } else if (this.errorMessage.length > 0 && this.tags.length === 0) {
+                ListItem() {
+                  BgmErrorView({
+                    message: this.errorMessage,
+                    onRetry: () => {
+                      this.loadTags();
+                    }
+                  })
+                }
+              } else {
+                ListItem() {
+                  Column() {
+                    Flex({ wrap: FlexWrap.Wrap }) {
+                      ForEach(this.tags, (tag: ChannelTagItem) => {
+                        Button(tag.count > 0 ? `${tag.name} ${tag.count}` : tag.name, {
+                          type: ButtonType.Capsule,
+                          buttonStyle: ButtonStyleMode.NORMAL
+                        })
+                          .height(34)
+                          .fontSize(tag.level <= 2 ? 13 : 12)
+                          .fontWeight(tag.level <= 2 ? FontWeight.Bold : FontWeight.Medium)
+                          .fontColor(tag.level <= 2 ? this.session.accentStrongColor() : $r('app.color.text_primary'))
+                          .backgroundColor(tag.level <= 2 ? this.session.accentSoftColor() : $r('app.color.bg_surface'))
+                          .padding({ left: 12, right: 12 })
+                          .margin({ right: 8, bottom: 8 })
+                          .onClick(() => {
+                            this.searchText = tag.name;
+                            this.loadSubjectsForTag(tag.name);
+                          })
+                      }, (tag: ChannelTagItem) => `tc_${this.channelSlug}_${tag.name}`)
+                    }
+                    .width('100%')
+                    .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_SETTINGS })
+                  }
+                  .width('100%')
+                  .alignItems(HorizontalAlign.Center)
+                }
               }
             }
           }
         }
+        .lanes(this.useTwoLanes() ? 2 : 1, 12)
         .width('100%')
         .height('100%')
+        .padding({ left: this.leftGridPadding(), right: this.rightGridPadding() })
         .clip(false)
         .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)

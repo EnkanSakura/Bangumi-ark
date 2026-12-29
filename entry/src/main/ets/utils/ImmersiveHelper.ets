@@ -120,6 +120,15 @@ export class ImmersiveHelper {
   }
 
   /**
+   * Build explicit API 15+ LengthMetrics corner radius for .bindSheet SheetOptions.radius
+   * (accepts LengthMetrics | BorderRadiuses | LocalizedBorderRadiuses per common.d.ts).
+   */
+  static buildSheetRadius(radiusVp: number = 24): LengthMetrics {
+    const safeVp: number = radiusVp > 0 ? radiusVp : 24;
+    return LengthMetrics.vp(safeVp);
+  }
+
+  /**
    * Build immersive material for native Select trigger button (API 26+).
    */
   static buildSelectButtonMaterial(styleKey: string): uiMaterial.Material | undefined {
@@ -199,9 +208,7 @@ export class ImmersiveHelper {
     const titleBarStyle: TitleBarStyleOptions = {
       scrollEffectOpts: {
         enableScrollEffect: true,
-        scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-        blurEffectiveStartOffset: LengthMetrics.vp(0),
-        blurEffectiveEndOffset: LengthMetrics.vp(16)
+        scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR
       },
       originalStyle: {
         backgroundStyle: {

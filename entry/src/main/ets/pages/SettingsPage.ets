@@ -1,4 +1,4 @@
-import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
+import { LengthMetrics, SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import {
   HdsColorPicker,
   HdsColorPickerTabType,
@@ -17,7 +17,7 @@ import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { SyncActionResult, WebDavSyncService } from '../utils/WebDavSyncService';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { BASIC_NAV_CATALOG, BasicNavEntry } from '../views/DiscoverTabView';
-import { BgmNativeChipBar, BgmNativeSegmentControl } from '../views/components/CommonComponents';
+import { BgmAppIcon, BgmNativeChipBar, BgmNativeSegmentControl } from '../views/components/CommonComponents';
 
 @Builder
 export function SettingsPageBuilder() {
@@ -282,6 +282,10 @@ struct SettingsPage {
     } catch (e) {
       // Ignore if context detached
     }
+  }
+
+  private pageMargin(): number {
+    return DesignTokens.pageMargin(this.session.contentBreakpoint);
   }
 
   private openSheet(sheetKey: string): void {
@@ -1106,7 +1110,10 @@ struct SettingsPage {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
-            Row({ space: 8 }) {
+            Flex({
+              wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(6) }
+            }) {
               Text(`校准浅底 ${this.customContrastEval().calibratedLightOnWhite.toFixed(1)}:1`)
                 .fontSize(11)
                 .fontColor(ThemePalette.buildCustomPreset(this.customContrastEval().normalizedHex).lightStrong)
@@ -2479,11 +2486,7 @@ struct SettingsPage {
               .borderRadius(24)
               .objectFit(ImageFit.Cover)
           } else {
-            Image($r('app.media.icon'))
-              .width(48)
-              .height(48)
-              .borderRadius(14)
-              .objectFit(ImageFit.Cover)
+            BgmAppIcon({ iconSize: 48, iconRadius: 14 })
           }
           Column({ space: 3 }) {
             Text(this.session.currentUser.displayName())
@@ -2919,11 +2922,7 @@ struct SettingsPage {
   @Builder
   private buildAboutCard() {
     Row({ space: 14 }) {
-      Image($r('app.media.icon'))
-        .width(54)
-        .height(54)
-        .borderRadius(15)
-        .objectFit(ImageFit.Cover)
+      BgmAppIcon({ iconSize: 54, iconRadius: 15 })
 
       Column({ space: 4 }) {
         Row({ space: 8 }) {
@@ -2983,7 +2982,8 @@ struct SettingsPage {
   build() {
     HdsNavDestination() {
       WithTheme({ theme: this.session.activeCustomTheme }) {
-        List({ space: 8, scroller: this.scroller }) {
+        Column() {
+          List({ space: 8, scroller: this.scroller }) {
         // Native Search filter (czy0729/Bangumi pattern)
         ListItem() {
           Search({ value: this.searchKeyword, placeholder: '搜索设置（主题色、代理、屏蔽词）' })
@@ -2995,7 +2995,7 @@ struct SettingsPage {
               this.searchKeyword = val;
             })
         }
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 4 })
+        .padding({ left: this.pageMargin(), right: this.pageMargin(), top: 4, bottom: 4 })
 
         // Appearance Group
         if (this.showAppearanceGroup()) {
@@ -3032,7 +3032,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
 
@@ -3054,7 +3054,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
 
@@ -3076,7 +3076,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
 
@@ -3157,7 +3157,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
 
@@ -3195,7 +3195,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
 
@@ -3242,7 +3242,7 @@ struct SettingsPage {
               .backgroundColor($r('app.color.bg_surface'))
               .borderRadius(DesignTokens.RADIUS_MD)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
 
@@ -3252,29 +3252,37 @@ struct SettingsPage {
             ListItem() {
               this.buildAboutCard()
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+            .padding({ left: this.pageMargin(), right: this.pageMargin() })
           }
         }
       }
-      .width('100%')
-      .height('100%')
-      .clip(false)
-      .cachedCount(3, true)
-      .constraintSize({ maxWidth: 860 })
-      .contentStartOffset(4)
-      .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-      .backgroundColor($r('app.color.bg_canvas'))
-      .bindSheet(this.showCategorySheet, this.buildCategorySheetContainer(), {
-        detents: this.session.sheetDetentOrder(),
-        dragBar: true,
-        showClose: false,
-        systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
-        onDisappear: () => {
-          this.showCategorySheet = false;
+          .width('100%')
+          .height('100%')
+          .clip(false)
+          .cachedCount(3, true)
+          .constraintSize({ maxWidth: DesignTokens.CONTENT_MAX_WIDTH_SETTINGS })
+          .contentStartOffset(4)
+          .contentEndOffset(DesignTokens.pageContentEndOffset(this.session.bottomAvoidHeight))
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+          .backgroundColor($r('app.color.bg_canvas'))
         }
-      })
+        .width('100%')
+        .height('100%')
+        .clip(false)
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor($r('app.color.bg_canvas'))
+        .bindSheet($$this.showCategorySheet, this.buildCategorySheetContainer(), {
+          preferType: this.session.sheetPreferType(false),
+          radius: ImmersiveHelper.buildSheetRadius(),
+          detents: this.session.sheetDetentOrder(),
+          dragBar: true,
+          showClose: false,
+          systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
+          onDisappear: () => {
+            this.showCategorySheet = false;
+          }
+        })
       }
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)

@@ -43,6 +43,10 @@ export class DesignTokens {
   static readonly COVER_ROW_W: number = 78;
   static readonly COVER_ROW_H: number = 108;
 
+  static readonly CONTENT_MAX_WIDTH_READ: number = 760;
+  static readonly CONTENT_MAX_WIDTH_SETTINGS: number = 860;
+  static readonly CONTENT_MAX_WIDTH_GRID: number = 1040;
+
   static pageMargin(breakpoint: string): number {
     if (breakpoint === 'lg') {
       return DesignTokens.SPACE_3XL;
@@ -53,7 +57,10 @@ export class DesignTokens {
     return DesignTokens.SPACE_LG;
   }
 
-  static tabContentEndOffset(bottomAvoidHeight: number): number {
+  static tabContentEndOffset(bottomAvoidHeight: number, hasBottomTabBar: boolean = true): number {
+    if (!hasBottomTabBar) {
+      return Math.max(bottomAvoidHeight, DesignTokens.SPACE_LG) + DesignTokens.SPACE_LG;
+    }
     const safeBottom: number = bottomAvoidHeight > 0 ? bottomAvoidHeight : DesignTokens.PAGE_MARGIN_BOTTOM;
     return safeBottom + DesignTokens.TAB_BAR_HEIGHT + DesignTokens.SPACE_3XL;
   }
