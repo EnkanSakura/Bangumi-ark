@@ -1,26 +1,24 @@
 # CHANGELOG.md — 未提交累计净变更
 
-- **基准提交（HEAD）**：`ccf1b0b`（`chore: snapshot prior rounds before subject swipe, settings, and changelog updates`）
+- **基准提交（HEAD）**：`97db227`（`feat: polish subject swipe hint, sheet transitions, and expand settings`）
 - **合并规则**：按 `AGENTS.md` 第 9 条，每轮结束依据 `ROUND_CHANGE.md` 合并更新，去除重复修改与已被后续方案覆盖的中间状态。
 
 ## 条目详情页
-- 左滑提示组件 `RightSwipeHintWrap` 改用向左细线箭头 `sys.symbol.chevron_left`（`text_secondary`），宽度 `48vp` 浮动叠加于内容右边缘之上，移除章节/简介/日志/帖子/吐槽 5 处额外 `+ 18` vp 右侧留白。
-- 右滑浮层接入全局沉浸光感档位：开启时使用 3 层阶梯 `backdropBlur` + 水平 `linearGradient` 渐隐（按 `ultra_thin`/`thin`/`regular` 调节强度与不透明度），关闭时退化为无模糊纯渐变遮罩 + 左箭头。
-- 日志/帖子左滑半模态面板内的 `Navigation` 根列表设为 `$r('app.color.bg_canvas')`，推入的 `NavDestination` 及内层容器设为 `$r('app.color.bg_surface')` + 左侧细边框 hairline（关闭光感 `1vp` / 开启 `0.5vp`），采用 `NavigationSystemTransitionType.SLIDE_RIGHT`（减弱动效时为 `NONE`），并移除原 `.shadow`/`.clip` 解决透明叠影、切字及返回黑带问题。
-- 面板内详情页使用自定义 `buildSheetDestTitle`（右侧预留 `60vp` + 单行省略），避免长标题与右上角 `×` 按钮重叠。
-- 接入新增偏好：简介/日志/帖子/吐槽预览数量（`1a`）、下半部 7 个板块显示开关与排序（`1b`）、点击日志/帖子打开方式（半模态面板/独立页面，`1c`）、左滑提示浮层显示开关（`1d`）、默认半模态展开高度（`3b`）、统一时间显示格式（`2b`）。
+- **日志 / 帖子按需全量加载**：概览页保持 `/subject/{id}` 5 条快速预览；左滑打开列表面板时优先渲染专属缓存（`subj_reviews_${id}` / `subj_topics_full_${id}`）或概览 5 条占位，后台按需加载 `/subject/{id}/reviews?page=N`（每页 10 条、滚动到底自动加载、去重、`newItems === 0` 停止分页、内联失败重试）与 `/subject/{id}/board` 全量（`parseSubjectTopics` 支持 `maxItems <= 0` 不限条数），并带请求序号防竞态覆盖。
+- **双层声明式 `OVERLAY` `.bindSheet` 与样式统一**：移除列表面板内层 `Navigation(this.sheetNavStack)` 及不透明 `bg_canvas`/`bg_surface` 层，列表与阅读半模态拆分挂载至两个独立 `0×0` 兄弟锚点（均 `showInSubWindow: false`），统一采用原生 `SheetTitleOptions`、`dragBar: true`、`showClose: true` 与 `ULTRA_THICK` 沉浸光感材质。列表面板标题固定为简洁文案（`日志` / `帖子` / `条目完整信息` / `吐槽`），无动态条数；列表内点击日志/帖子在 `sheet` 模式下直接叠加顶层阅读半模态，在 `page` 模式下先收起列表半模态再 push 独立详情页。
 
-## 设置页与主题系统
-- 「外观与主题色」顺序调整为：外观深浅色模式 → 沉浸光感样式档位 → 应用主题色（8 预设）→ 自定义十六进制主题色与原生调色器 → 历史自定义色收藏；移除「常见二次元色板快捷点选」及 `ThemePalette.ets` 死代码 `AnimeSwatchItem` / `ANIME_SWATCHES`。
-- 原生调色器 `HdsColorPicker` 与十六进制输入框共享 `customHexDraft` 草稿预览，新增「确认应用主题色」「重置为当前」及仅在草稿变动时显示的「待确认修改」提示；修复 `ThemePalette.normalizeHex()` 支持剥离 `#AARRGGBB` Alpha 前缀。
-- 历史自定义色收藏支持「一键清空」，并修复保存空收藏数组 `[]` 被重置为默认值的问题（`2c`）。
-- 「发现与频道」基本功能导航新增直观网格编辑器（仅限现有 10 项：右上角 `×` 移除至少留 1 项、选中左/右移调序、下方 `+` 添加池、恢复默认），与 `DiscoverTabView` 实时同步。
-- 新增「条目详情页」设置分类面板；更新「文字、阅读与时间」标题并补充长文阅读字号（`2a`）与时间显示格式（`2b`）；「界面与交互」补充半模态默认高度（`3b`）与减弱动态效果（`3c`）；「启动默认页签」补充记忆上次退出页签（`3a`）；「网络代理与数据源」补充连接/读取超时设置（`4a`）；「图片清晰度与缓存」补充仅 Wi-Fi 后台静默刷新、缓存新鲜度策略（`4c`）及图片/接口 JSON/Cookie/搜索历史 4 项独立统计与清理（`4b`）；「JSON 备份与 WebDAV 云同步」新增「仅导出应用设置 JSON（不含进度/凭证）」（`4d`）。
-- 设置半模态 `Scroll()` 增加 `.align(Alignment.Top)` 修复短内容垂直居中悬浮问题，并同步扩展设置搜索关键词索引。
+## 时间胶囊、范围筛选与多目标卡片
+- **10 分类单源驱动与 `all` 文案统一**：在 `BangumiModels.ets` 导出 `CAPSULE_CATEGORY_OPTIONS`（`全部/吐槽/收藏/进度/日志/人物/好友/小组/维基/目录`）与 `normalizeCapsuleCategory` 白名单校验，统一驱动 `TimeCapsuleViewModel`、`SettingsPage` 与 `AppSettings`（`'all'` 文案统一为 `全部`）。
+- **标题栏最右侧沉浸光感 `Select` 三档筛选**：在 `Index.ets` 的 `HdsNavigation.titleBar.content.stackBuilder` 右侧挂载原生 `Select`（`全站 / 好友 / 自己`），通过 `ImmersiveHelper.buildSelectButtonMaterial` / `buildSelectMenuMaterial` 独立适配沉浸光感材质与关闭退化，移除页内重复的 `全站/好友` 分段条；标题栏副标题随 scope 切换为 `公开最新 20 条` / `好友动态` / `我的动态`。
+- **严格作用域隔离与防漏全站数据**：`TimeCapsuleViewModel` 以 `@ObservedV2 CapsuleFeedState` 隔离 `10×3`（`all/friends/self`）独立状态与缓存键 `capsule_${scope}_${category}`（兼容旧数组缓存）。`all` 严格不传 Cookie 并显示 `全站动态仅展示最新 20 条`；`friends` 校验网页 Cookie 并在 `BangumiRepository.fetchTimeline` 中拦截失效 Cookie 返回的访客页 HTML（`class="guest login"` / `所有人的时间胶囊`）及 `ajax=1` 中途失效（返回 `statusCode: 401`，绝不缓存或展示全站数据）；`self` 仅依赖 Token 登录的 `currentUser.username` 请求 `/user/{username}/timeline`（无用户名直出引导，`404` 报错）；均支持 `#tmlPager` 分页去重，无数据时显示专属空态。
+- **`Swiper` 横滑与全类型多目标卡片**：`TimeCapsuleTabView` 改用 `Swiper` 承载 10 个独立分类页并与顶部 `ChipGroupV2` 双向同步（未初始化直接展示 `BgmLoadingView` 防闪空态）。`HtmlParser.parseTimelineEvents` 经 22 份公开 HTML / 426 条动态校准，修复嵌套 `<span>` 截断、头像正则、`pic/crt|person|icon|user` 缩略图、个人页 `info_full` 操作者回填（`relation` 不互换）及 API `366561` 链接误分类；新增 `TimelineTargetItem[]` 与 `CapsuleTargetsGroup`，全量展示多角色/多小组/多好友实体与纯实体名（无动作前缀重复），`ForEach` key 加入数据与目标指纹保证刷新即重绘，双端接通 `BLOG_DETAIL`、`TOPIC_DETAIL`、`CHARACTER_DETAIL`、`PERSON_DETAIL`、`CATALOG_DETAIL`、`GROUP_DETAIL`、`SUBJECT_DETAIL` 与 `WEB_LOGIN`（`relation` 不可点）。
 
-## 核心逻辑、工具类与测试
-- 新增 `TimeFormatHelper.ets`，统一支持相对/绝对时间展示，接入条目页、阅读面板、日志/帖子独立页、超展开及时间胶囊。
-- `AppSettings.ets` 扩展发现页导航网格、条目页偏好、阅读与时间、交互与启动、网络与缓存共 14 项偏好及序列化校验；`PreferencesStore.ets` 新增 `LAST_TAB_INDEX`。
-- `HttpClient.ets` 与 `WebDavSyncService.ets` 接入动态超时设置；`ResponseCacheStore.ets` 与 `ImmersiveHelper.ets` 接入缓存大小统计、时效判定与 `shouldSkipBackgroundRefresh`，应用至 `DiscoverViewModel`、`SubjectDetailViewModel` 与 `SubjectDetailSheets`。
-- `LongTakeTransition.ets` 与 `Index.ets` 接入减弱动态效果（跳过卡片展开弹簧）及启动页签记忆；`BlogDetailPage` / `TopicDetailPage` / `SubjectDetailSheets` 接入独立长文阅读字号。
-- `BangumiUnit.test.ets` 新增 `newSettingsRoundtripAndGridHelpersWork`（总计 18/18 通过）。
+## 主界面刷新精简、横滑扩展与时光机布局
+- **移除右上角刷新按钮**：移除 `Index.ets` 全部 5 个主 Tab 及二级 `ChannelPage.ets` 的右上角刷新按钮（统一使用既有 `BgmImmersiveRefresh` 下拉刷新）；更新 `WebLoginPage.ets` 副标题与提示文案以覆盖「时间胶囊好友动态」。
+- **`进度 / 超展开 / 时光机` `Swiper` 横滑切换**：重构 `ProgressViewModel`（3 份 + 未登录本地态）、`RakuenViewModel`（5 份）、`TimelineViewModel`（5×5 份）为独立 `@ObservedV2` 状态对象并配请求序号防竞态与 `!initialized` 加载态，三页均接入 `Swiper` 双向联动；`Index.ets` `boundScrollers` 扩为 24 个统一驱动栏位隐显。
+- **时光机固定头卡与同行筛选**：`TimelineTabView` 将 `buildProfileHeader()` 固定在 `Swiper` 上方；登录态下方单行左侧放置原生类别 `Select`（`动画/书籍/游戏/音乐/三次元`，双层沉浸材质），右侧放置 5 状态 `BgmNativeSegmentControl`（`CapsuleSegmentButtonV2`：`在看/想看/看过/搁置/抛弃`，避免 `ChipGroupV2` 在手机屏宽下裁切「抛弃」）。
+
+## 设置页、数据层与测试
+- `SettingsPage.ets` 默认动态类型改用 `BgmNativeChipBar`（`ChipGroupV2`，标签与控件分行）；`AppSettings.defaultCapsuleType` 增加白名单校验且仅冷启动 `ensureLoaded()` 生效。
+- `BangumiModels.ets` / `HtmlParser.ets` / `BangumiRepository.ets`：新增 `PaginationInfo`、`SubjectReviewsPageData`、`SubjectTopicsFullData`、`TimelinePageData`、`TimelineActorHint`、`TimelineTargetItem`、`parsePaginationInfo`、`parseTimelinePage`、`isGuestTimelineHtml`、`isUserNotFoundHtml`、`fetchSubjectReviews`、`fetchSubjectBoardTopicsFull`、`fetchTimeline` 及 `RepoResponse.statusCode`。
+- `BangumiUnit.test.ets`：新增 `paginationReviewsAndFullBoardTopicsParseCorrectly`、`capsuleCategoriesAndExtendedTimelineParserWork`、`selfTimelineGuestGuardsAndMultiTargetParsingWork`（总计 21/21 通过）。

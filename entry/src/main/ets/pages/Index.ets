@@ -13,12 +13,21 @@ import {
 import { FilterOption, RouteNames } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
 import {
+  BlogDetailRouteParam,
+  CAPSULE_CATEGORY_OPTIONS,
+  CapsuleScope,
+  CatalogDetailRouteParam,
   ChannelRouteParam,
+  CharacterDetailRouteParam,
   EpisodeDetailRouteParam,
   EpisodeItem,
+  GroupDetailRouteParam,
+  PersonDetailRouteParam,
   RakuenTopicItem,
   SubjectDetailRouteParam,
   SubjectItem,
+  TimelineEventItem,
+  TimelineTargetItem,
   TopicDetailRouteParam
 } from '../model/BangumiModels';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
@@ -31,10 +40,34 @@ import { RakuenViewModel } from '../viewmodel/RakuenViewModel';
 import { TimelineViewModel } from '../viewmodel/TimelineViewModel';
 import { BgmNativeChipBar } from '../views/components/CommonComponents';
 import { DiscoverTabView } from '../views/DiscoverTabView';
-import { TimeCapsuleTabView } from '../views/TimeCapsuleTabView';
+import { TimeCapsuleTabView, buildSubjectStubFromTarget } from '../views/TimeCapsuleTabView';
 import { ProgressTabView } from '../views/ProgressTabView';
 import { RakuenTabView } from '../views/RakuenTabView';
 import { TimelineTabView } from '../views/TimelineTabView';
+
+function createScrollers(count: number): Scroller[] {
+  const out: Scroller[] = [];
+  for (let i: number = 0; i < count; i++) {
+    out.push(new Scroller());
+  }
+  return out;
+}
+
+function buildCapsuleCategoryLabels(): string[] {
+  const out: string[] = [];
+  for (let i: number = 0; i < CAPSULE_CATEGORY_OPTIONS.length; i++) {
+    out.push(CAPSULE_CATEGORY_OPTIONS[i].label);
+  }
+  return out;
+}
+
+function buildOptionLabels(options: FilterOption[]): string[] {
+  const out: string[] = [];
+  for (let i: number = 0; i < options.length; i++) {
+    out.push(options[i].label);
+  }
+  return out;
+}
 
 @Entry
 @ComponentV2
@@ -42,10 +75,20 @@ struct Index {
   private navStack: NavPathStack = new NavPathStack();
   private hdsTabsController: HdsTabsController = new HdsTabsController();
   private discoverScroller: Scroller = new Scroller();
-  private capsuleScroller: Scroller = new Scroller();
-  private progressScroller: Scroller = new Scroller();
-  private rakuenScroller: Scroller = new Scroller();
-  private timelineScroller: Scroller = new Scroller();
+  private capsuleScrollers: Scroller[] = createScrollers(CAPSULE_CATEGORY_OPTIONS.length);
+  private progressScrollers: Scroller[] = createScrollers(3);
+  private rakuenScrollers: Scroller[] = createScrollers(5);
+  private timelineScrollers: Scroller[] = createScrollers(5);
+  private boundScrollers: Scroller[] = [];
+
+  private readonly capsuleCategoryLabels: string[] = buildCapsuleCategoryLabels();
+  private readonly capsuleScopeSelectOptions: SelectOption[] = [
+    { value: '全站' },
+    { value: '好友' },
+    { value: '自己' }
+  ];
+  private progressFilterLabels: string[] = [];
+  private rakuenChannelLabels: string[] = [];
 
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   @Local currentTabIndex: number = 0;
@@ -57,7 +100,27 @@ struct Index {
   private rakuenVM: RakuenViewModel = new RakuenViewModel();
   private timelineVM: TimelineViewModel = new TimelineViewModel();
 
+  private buildBoundScrollers(): Scroller[] {
+    const out: Scroller[] = [this.discoverScroller];
+    for (let i: number = 0; i < this.capsuleScrollers.length; i++) {
+      out.push(this.capsuleScrollers[i]);
+    }
+    for (let i: number = 0; i < this.progressScrollers.length; i++) {
+      out.push(this.progressScrollers[i]);
+    }
+    for (let i: number = 0; i < this.rakuenScrollers.length; i++) {
+      out.push(this.rakuenScrollers[i]);
+    }
+    for (let i: number = 0; i < this.timelineScrollers.length; i++) {
+      out.push(this.timelineScrollers[i]);
+    }
+    return out;
+  }
+
   aboutToAppear(): void {
+    this.progressFilterLabels = buildOptionLabels(this.progressVM.filterOptions);
+    this.rakuenChannelLabels = buildOptionLabels(this.rakuenVM.channelOptions);
+    this.boundScrollers = this.buildBoundScrollers();
     const startTab: number = this.session.settings.rememberLastTab
       ? this.session.getLastTabIndex()
       : this.session.settings.defaultTabIndex;
@@ -86,6 +149,12 @@ struct Index {
     this.discoverVM.reloadEnabledChannelsIfNeeded();
     this.progressVM.loadProgress(true);
     this.timelineVM.refreshLocalSummary();
+    this.capsuleVM.onAuthStateChanged();
+  }
+
+  @Monitor('session.progressVersion')
+  onProgressOrAuthChanged(): void {
+    this.capsuleVM.onAuthStateChanged();
   }
 
   private loadTabData(index: number): void {
@@ -173,6 +242,74 @@ struct Index {
     this.navStack.pushPathByName(RouteNames.TOPIC_DETAIL, param);
   }
 
+  private openCapsuleTarget(target: TimelineTargetItem, evt: TimelineEventItem, cardId: string): void {
+    const k: string = target.kind;
+    if (k === 'blog' && target.id > 0) {
+      this.session.setBarsHidden(false);
+      const param: BlogDetailRouteParam = {
+        blogId: `${target.id}`,
+        titleHint: target.title.length > 0 ? target.title : evt.actionText,
+        authorHint: evt.userName,
+        subjectIdHint: evt.subjectId > 0 ? evt.subjectId : 0,
+        subjectTitleHint: evt.subjectTitle,
+        webUrl: target.webUrl.length > 0 ? target.webUrl : (evt.webUrl ?? '')
+      };
+      this.navStack.pushPathByName(RouteNames.BLOG_DETAIL, param);
+    } else if (k === 'topic' && target.id > 0) {
+      this.session.setBarsHidden(false);
+      const param: TopicDetailRouteParam = {
+        topicId: `${target.id}`,
+        topicType: target.topicType.length > 0 ? target.topicType : 'group',
+        titleHint: target.title.length > 0 ? target.title : evt.actionText,
+        sourceHint: target.subtitle.length > 0 ? target.subtitle : (evt.groupName ?? evt.subjectTitle),
+        webUrl: target.webUrl.length > 0 ? target.webUrl : (evt.webUrl ?? '')
+      };
+      this.navStack.pushPathByName(RouteNames.TOPIC_DETAIL, param);
+    } else if (k === 'character' && target.id > 0) {
+      this.session.setBarsHidden(false);
+      const param: CharacterDetailRouteParam = {
+        characterId: target.id,
+        nameHint: target.title.length > 0 ? target.title : evt.actionText,
+        avatarHint: target.image
+      };
+      this.navStack.pushPathByName(RouteNames.CHARACTER_DETAIL, param);
+    } else if (k === 'person' && target.id > 0) {
+      this.session.setBarsHidden(false);
+      const param: PersonDetailRouteParam = {
+        personId: target.id,
+        nameHint: target.title.length > 0 ? target.title : evt.actionText,
+        avatarHint: target.image
+      };
+      this.navStack.pushPathByName(RouteNames.PERSON_DETAIL, param);
+    } else if (k === 'catalog' && target.id > 0) {
+      this.session.setBarsHidden(false);
+      const param: CatalogDetailRouteParam = {
+        catalogId: `${target.id}`,
+        titleHint: target.title.length > 0 ? target.title : evt.actionText,
+        authorHint: evt.userName,
+        webUrl: target.webUrl.length > 0 ? target.webUrl : (evt.webUrl ?? '')
+      };
+      this.navStack.pushPathByName(RouteNames.CATALOG_DETAIL, param);
+    } else if (k === 'group' && target.slug.trim().length > 0) {
+      this.session.setBarsHidden(false);
+      const param: GroupDetailRouteParam = {
+        groupSlug: target.slug.trim(),
+        nameHint: target.title.length > 0 ? target.title : evt.actionText,
+        iconHint: target.image,
+        memberHint: '',
+        webUrl: target.webUrl.length > 0 ? target.webUrl : (evt.webUrl ?? '')
+      };
+      this.navStack.pushPathByName(RouteNames.GROUP_DETAIL, param);
+    } else if (k === 'subject' && target.id > 0) {
+      this.openSubjectDetail(buildSubjectStubFromTarget(target), cardId, DesignTokens.RADIUS_SM);
+    }
+  }
+
+  private openWebLogin(): void {
+    this.session.setBarsHidden(false);
+    this.navStack.pushPathByName(RouteNames.WEB_LOGIN, null);
+  }
+
   private openEpisodeDiscussion(card: ProgressSubjectCardVM, ep: EpisodeItem): void {
     this.session.setBarsHidden(false);
     const param: EpisodeDetailRouteParam = {
@@ -200,30 +337,34 @@ struct Index {
     this.loadTabData(index);
   }
 
-  private optionLabels(options: FilterOption[]): string[] {
-    const out: string[] = [];
-    for (let i: number = 0; i < options.length; i++) {
-      out.push(options[i].label);
+  private capsuleScopeSelectedIndex(): number {
+    if (this.capsuleVM.scope === 'friends') {
+      return 1;
     }
-    return out;
-  }
-
-  private selectedIndexByKey(options: FilterOption[], key: string): number {
-    for (let i: number = 0; i < options.length; i++) {
-      if (options[i].key === key) {
-        return i;
-      }
+    if (this.capsuleVM.scope === 'self') {
+      return 2;
     }
     return 0;
   }
 
-  private selectedIndexByCode(options: FilterOption[], code: number): number {
-    for (let i: number = 0; i < options.length; i++) {
-      if (options[i].code === code) {
-        return i;
-      }
+  private capsuleScopeLabel(): string {
+    if (this.capsuleVM.scope === 'friends') {
+      return '好友';
     }
-    return 0;
+    if (this.capsuleVM.scope === 'self') {
+      return '自己';
+    }
+    return '全站';
+  }
+
+  private selectCapsuleScopeByIndex(idx: number): void {
+    let next: CapsuleScope = 'all';
+    if (idx === 1) {
+      next = 'friends';
+    } else if (idx === 2) {
+      next = 'self';
+    }
+    this.capsuleVM.selectScope(next);
   }
 
   private currentTitleText(): string {
@@ -247,7 +388,13 @@ struct Index {
       return this.session.settings.siteDomain;
     }
     if (this.currentTabIndex === 1) {
-      return '全站动态';
+      if (this.capsuleVM.scope === 'friends') {
+        return '好友动态';
+      }
+      if (this.capsuleVM.scope === 'self') {
+        return '我的动态';
+      }
+      return '公开最新 20 条';
     }
     if (this.currentTabIndex === 2) {
       return this.session.isLoggedIn ? `云端同步 · ${this.session.currentUser.displayName()}` : '追番格子工作台';
@@ -260,7 +407,7 @@ struct Index {
     return '我的档案';
   }
 
-  private buildTitleMenus(): HdsNavigationMenuContentOptions {
+  private buildTitleMenus(): HdsNavigationMenuContentOptions | undefined {
     if (this.currentTabIndex === 0) {
       return {
         value: [
@@ -270,15 +417,6 @@ struct Index {
               icon: $r('sys.symbol.magnifyingglass'),
               action: () => {
                 this.openSearch();
-              }
-            }
-          },
-          {
-            content: {
-              label: '刷新',
-              icon: $r('sys.symbol.arrow_clockwise'),
-              action: () => {
-                this.discoverVM.refreshAll();
               }
             }
           }
@@ -296,45 +434,48 @@ struct Index {
                 this.openSettings();
               }
             }
-          },
-          {
-            content: {
-              label: '刷新',
-              icon: $r('sys.symbol.arrow_clockwise'),
-              action: () => {
-                this.timelineVM.refresh();
-              }
-            }
           }
         ]
       };
     }
-    return {
-      value: [
-        {
-          content: {
-            label: '刷新',
-            icon: $r('sys.symbol.arrow_clockwise'),
-            action: () => {
-              if (this.currentTabIndex === 1) {
-                this.capsuleVM.refresh();
-              } else if (this.currentTabIndex === 2) {
-                this.progressVM.refresh();
-              } else if (this.currentTabIndex === 3) {
-                this.rakuenVM.refresh();
-              }
-            }
-          }
-        }
-      ]
-    };
+    return undefined;
+  }
+
+  @Builder
+  private buildTitleStackBuilder() {
+    Row() {
+      Blank()
+      Select(this.capsuleScopeSelectOptions)
+        .selected(this.capsuleScopeSelectedIndex())
+        .value(this.capsuleScopeLabel())
+        .controlSize(ControlSize.SMALL)
+        .font({ size: 13, weight: FontWeight.Medium })
+        .fontColor($r('app.color.text_primary'))
+        .selectedOptionFont({ size: 14, weight: FontWeight.Medium })
+        .selectedOptionFontColor(this.session.accentStrongColor())
+        .selectedOptionBgColor(this.session.accentSoftColor())
+        .optionFont({ size: 14, weight: FontWeight.Regular })
+        .optionFontColor($r('app.color.text_primary'))
+        .arrowPosition(ArrowPosition.END)
+        .menuAlign(MenuAlignType.END, { dx: 0, dy: 8 })
+        .systemMaterial(ImmersiveHelper.buildSelectButtonMaterial(this.session.settings.materialStyle))
+        .menuSystemMaterial(ImmersiveHelper.buildSelectMenuMaterial(this.session.settings.materialStyle))
+        .onSelect((idx: number) => {
+          this.selectCapsuleScopeByIndex(idx);
+        })
+    }
+    .width('100%')
+    .height(56)
+    .padding({ right: DesignTokens.pageMargin(this.session.breakpoint) })
+    .alignItems(VerticalAlign.Center)
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 
   private hasBottomFilterBar(): boolean {
     if (this.currentTabIndex === 1 || this.currentTabIndex === 3) {
       return true;
     }
-    if (this.currentTabIndex === 2 && this.session.isLoggedIn) {
+    if (this.currentTabIndex === 2 && this.session.isLoggedIn && this.session.currentUser.username.length > 0) {
       return true;
     }
     return false;
@@ -346,38 +487,32 @@ struct Index {
       Column() {
         if (this.currentTabIndex === 1) {
           BgmNativeChipBar({
-            labels: this.optionLabels(this.capsuleVM.filterOptions),
-            selectedIndex: this.selectedIndexByKey(this.capsuleVM.filterOptions, this.capsuleVM.selectedCategory),
+            labels: this.capsuleCategoryLabels,
+            selectedIndex: this.capsuleVM.selectedCategoryIndex,
             inTitleBar: true,
             verticalPadding: 6,
             onSelectIndex: (idx: number) => {
-              if (idx >= 0 && idx < this.capsuleVM.filterOptions.length) {
-                this.capsuleVM.selectCategory(this.capsuleVM.filterOptions[idx].key);
-              }
+              this.capsuleVM.selectCategoryByIndex(idx);
             }
           })
-        } else if (this.currentTabIndex === 2 && this.session.isLoggedIn) {
+        } else if (this.currentTabIndex === 2 && this.session.isLoggedIn && this.session.currentUser.username.length > 0) {
           BgmNativeChipBar({
-            labels: this.optionLabels(this.progressVM.filterOptions),
-            selectedIndex: this.selectedIndexByCode(this.progressVM.filterOptions, this.progressVM.selectedFilterType),
+            labels: this.progressFilterLabels,
+            selectedIndex: this.progressVM.selectedFilterIndex,
             inTitleBar: true,
             verticalPadding: 6,
             onSelectIndex: (idx: number) => {
-              if (idx >= 0 && idx < this.progressVM.filterOptions.length) {
-                this.progressVM.selectFilter(this.progressVM.filterOptions[idx].code);
-              }
+              this.progressVM.selectFilterByIndex(idx);
             }
           })
         } else if (this.currentTabIndex === 3) {
           BgmNativeChipBar({
-            labels: this.optionLabels(this.rakuenVM.channelOptions),
-            selectedIndex: this.selectedIndexByKey(this.rakuenVM.channelOptions, this.rakuenVM.selectedChannel),
+            labels: this.rakuenChannelLabels,
+            selectedIndex: this.rakuenVM.selectedChannelIndex,
             inTitleBar: true,
             verticalPadding: 6,
             onSelectIndex: (idx: number) => {
-              if (idx >= 0 && idx < this.rakuenVM.channelOptions.length) {
-                this.rakuenVM.selectChannel(this.rakuenVM.channelOptions[idx].key);
-              }
+              this.rakuenVM.selectChannelByIndex(idx);
             }
           })
         }
@@ -402,6 +537,9 @@ struct Index {
           subTitle: this.currentSubtitleText()
         },
         menu: this.buildTitleMenus(),
+        stackBuilder: this.currentTabIndex === 1
+          ? (): void => this.buildTitleStackBuilder()
+          : undefined,
         bottomBuilder: this.hasBottomFilterBar()
           ? {
             builder: (): void => this.buildTitleBottomFilterBar(),
@@ -577,10 +715,16 @@ struct Index {
       TabContent() {
         TimeCapsuleTabView({
           vm: this.capsuleVM,
-          scroller: this.capsuleScroller,
+          scrollers: this.capsuleScrollers,
           topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
-          onOpenSubject: (s: SubjectItem, cardId: string) => {
-            this.openSubjectDetail(s, cardId, DesignTokens.RADIUS_SM);
+          onOpenTarget: (target: TimelineTargetItem, evt: TimelineEventItem, cardId: string) => {
+            this.openCapsuleTarget(target, evt, cardId);
+          },
+          onOpenLogin: () => {
+            this.openWebLogin();
+          },
+          onOpenSettings: () => {
+            this.openSettings();
           }
         })
       }
@@ -589,8 +733,11 @@ struct Index {
       TabContent() {
         ProgressTabView({
           vm: this.progressVM,
-          scroller: this.progressScroller,
-          topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, this.session.isLoggedIn),
+          scrollers: this.progressScrollers,
+          topContentOffset: ImmersiveHelper.titleBarTotalHeight(
+            this.session.topAvoidHeight,
+            this.session.isLoggedIn && this.session.currentUser.username.length > 0
+          ),
           onOpenSubject: (s: SubjectItem, cardId: string) => {
             this.openSubjectDetail(s, cardId, DesignTokens.RADIUS_MD);
           },
@@ -604,7 +751,7 @@ struct Index {
       TabContent() {
         RakuenTabView({
           vm: this.rakuenVM,
-          scroller: this.rakuenScroller,
+          scrollers: this.rakuenScrollers,
           topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
           onOpenTopic: (t: RakuenTopicItem) => {
             this.openTopicDetail(t);
@@ -616,7 +763,7 @@ struct Index {
       TabContent() {
         TimelineTabView({
           vm: this.timelineVM,
-          scroller: this.timelineScroller,
+          scrollers: this.timelineScrollers,
           topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false),
           onOpenSubject: (s: SubjectItem, cardId: string) => {
             this.openSubjectDetail(s, cardId, DesignTokens.RADIUS_MD);
@@ -670,17 +817,26 @@ struct Index {
       } else if (this.currentTabIndex === 1) {
         TimeCapsuleTabView({
           vm: this.capsuleVM,
-          scroller: this.capsuleScroller,
+          scrollers: this.capsuleScrollers,
           topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
-          onOpenSubject: (s: SubjectItem, cardId: string) => {
-            this.openSubjectDetail(s, cardId, DesignTokens.RADIUS_SM);
+          onOpenTarget: (target: TimelineTargetItem, evt: TimelineEventItem, cardId: string) => {
+            this.openCapsuleTarget(target, evt, cardId);
+          },
+          onOpenLogin: () => {
+            this.openWebLogin();
+          },
+          onOpenSettings: () => {
+            this.openSettings();
           }
         })
       } else if (this.currentTabIndex === 2) {
         ProgressTabView({
           vm: this.progressVM,
-          scroller: this.progressScroller,
-          topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, this.session.isLoggedIn),
+          scrollers: this.progressScrollers,
+          topContentOffset: ImmersiveHelper.titleBarTotalHeight(
+            this.session.topAvoidHeight,
+            this.session.isLoggedIn && this.session.currentUser.username.length > 0
+          ),
           onOpenSubject: (s: SubjectItem, cardId: string) => {
             this.openSubjectDetail(s, cardId, DesignTokens.RADIUS_MD);
           },
@@ -691,7 +847,7 @@ struct Index {
       } else if (this.currentTabIndex === 3) {
         RakuenTabView({
           vm: this.rakuenVM,
-          scroller: this.rakuenScroller,
+          scrollers: this.rakuenScrollers,
           topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, true),
           onOpenTopic: (t: RakuenTopicItem) => {
             this.openTopicDetail(t);
@@ -700,7 +856,7 @@ struct Index {
       } else {
         TimelineTabView({
           vm: this.timelineVM,
-          scroller: this.timelineScroller,
+          scrollers: this.timelineScrollers,
           topContentOffset: ImmersiveHelper.titleBarTotalHeight(this.session.topAvoidHeight, false),
           onOpenSubject: (s: SubjectItem, cardId: string) => {
             this.openSubjectDetail(s, cardId, DesignTokens.RADIUS_MD);
@@ -740,13 +896,7 @@ struct Index {
         .hideBackButton(true)
         .hideToolBar(true)
         .titleBar(this.buildCurrentTitleBarOptions())
-        .bindToScrollable([
-          this.discoverScroller,
-          this.capsuleScroller,
-          this.progressScroller,
-          this.rakuenScroller,
-          this.timelineScroller
-        ])
+        .bindToScrollable(this.boundScrollers)
         .dynamicHideTitleBar({
           hideTitleArea: this.session.settings.autoHideBarsOnScroll,
           hideBottomBuilder: this.session.settings.autoHideBarsOnScroll,

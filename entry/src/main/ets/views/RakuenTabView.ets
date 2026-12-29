@@ -1,15 +1,17 @@
+import { FilterOption } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
 import { RakuenTopicItem } from '../model/BangumiModels';
 import { ScrollHideDetector } from '../utils/ImmersiveHelper';
 import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
-import { RakuenViewModel } from '../viewmodel/RakuenViewModel';
+import { RakuenChannelState, RakuenViewModel } from '../viewmodel/RakuenViewModel';
 import { BgmEmptyView, BgmErrorView, BgmImmersiveRefresh, BgmLoadingView } from './components/CommonComponents';
 import { BgmNetworkImage } from './components/BgmNetworkImage';
 
 @ComponentV2
-export struct RakuenTabView {
-  @Param vm: RakuenViewModel = new RakuenViewModel();
+struct RakuenChannelPage {
+  @Require @Param vm: RakuenViewModel;
+  @Require @Param pageIndex: number;
   @Param scroller: Scroller = new Scroller();
   @Param topContentOffset: number = 100;
   @Event onOpenTopic: (topic: RakuenTopicItem) => void = () => {};
@@ -17,8 +19,8 @@ export struct RakuenTabView {
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   private scrollDetector: ScrollHideDetector = new ScrollHideDetector();
 
-  aboutToAppear(): void {
-    this.vm.ensureLoaded();
+  private currentState(): RakuenChannelState {
+    return this.vm.stateAt(this.pageIndex);
   }
 
   private topicTypeTag(topicType: string): string {
@@ -123,10 +125,10 @@ export struct RakuenTabView {
 
   build() {
     BgmImmersiveRefresh({
-      refreshing: this.vm.isRefreshing,
+      refreshing: this.currentState().isRefreshing,
       topOffset: this.topContentOffset,
       onRefresh: () => {
-        this.vm.refresh();
+        this.vm.refresh(this.currentState().key);
       }
     }) {
       List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
@@ -146,22 +148,27 @@ export struct RakuenTabView {
               this.vm.updateKeyword(val);
             })
         }
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint), top: 4, bottom: 2 })
+        .padding({
+          left: DesignTokens.pageMargin(this.session.breakpoint),
+          right: DesignTokens.pageMargin(this.session.breakpoint),
+          top: 4,
+          bottom: 2
+        })
 
-        if (this.vm.isLoading && this.vm.allTopics.length === 0) {
-          ListItem() {
-            BgmLoadingView({ message: '正在同步超展开热帖…' })
-          }
-        } else if (this.vm.errorMessage.length > 0 && this.vm.allTopics.length === 0) {
+        if (this.currentState().errorMessage.length > 0 && this.currentState().allTopics.length === 0) {
           ListItem() {
             BgmErrorView({
-              message: this.vm.errorMessage,
+              message: this.currentState().errorMessage,
               onRetry: () => {
-                this.vm.loadTopics(false);
+                this.vm.loadTopicsFor(this.currentState().key, false);
               }
             })
           }
-        } else if (this.vm.visibleTopics.length === 0) {
+        } else if ((this.currentState().isLoading || !this.currentState().initialized) && this.currentState().allTopics.length === 0) {
+          ListItem() {
+            BgmLoadingView({ message: '正在同步超展开热帖…' })
+          }
+        } else if (this.vm.visibleTopicsFor(this.currentState()).length === 0) {
           ListItem() {
             BgmEmptyView({
               title: '没有匹配的超展开话题',
@@ -169,12 +176,15 @@ export struct RakuenTabView {
             })
           }
         } else {
-          ForEach(this.vm.visibleTopics, (topic: RakuenTopicItem) => {
+          ForEach(this.vm.visibleTopicsFor(this.currentState()), (topic: RakuenTopicItem) => {
             ListItem() {
               this.buildTopicRow(topic)
             }
-            .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
-          }, (topic: RakuenTopicItem) => `${topic.topicType}_${topic.id}`)
+            .padding({
+              left: DesignTokens.pageMargin(this.session.breakpoint),
+              right: DesignTokens.pageMargin(this.session.breakpoint)
+            })
+          }, (topic: RakuenTopicItem) => `${this.currentState().key}_${topic.topicType}_${topic.id}`)
         }
       }
       .width('100%')
@@ -186,11 +196,81 @@ export struct RakuenTabView {
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onDidScroll((scrollOffset: number) => {
+        if (this.vm.selectedChannelIndex !== this.pageIndex) {
+          return;
+        }
         const yOff: number = this.scroller.currentOffset()?.yOffset ?? 0;
         this.scrollDetector.onDidScroll(scrollOffset, yOff, (hidden: boolean) => {
           this.session.setBarsHidden(hidden);
         });
       })
     }
+  }
+}
+
+@ComponentV2
+export struct RakuenTabView {
+  @Param vm: RakuenViewModel = new RakuenViewModel();
+  @Param scrollers: Scroller[] = [];
+  @Param topContentOffset: number = 100;
+  @Event onOpenTopic: (topic: RakuenTopicItem) => void = () => {};
+
+  private swiperController: SwiperController = new SwiperController();
+  private readonly fallbackScroller: Scroller = new Scroller();
+  private lastSwiperIndex: number = 0;
+
+  aboutToAppear(): void {
+    this.vm.ensureLoaded();
+    this.lastSwiperIndex = this.vm.selectedChannelIndex;
+  }
+
+  @Monitor('vm.selectedChannelIndex')
+  onChannelIndexChanged(): void {
+    const targetIdx: number = this.vm.selectedChannelIndex;
+    if (targetIdx === this.lastSwiperIndex) {
+      return;
+    }
+    this.lastSwiperIndex = targetIdx;
+    try {
+      this.swiperController.changeIndex(targetIdx, true);
+    } catch (e) {
+      // Ignore if Swiper is not mounted yet
+    }
+  }
+
+  private scrollerFor(idx: number): Scroller {
+    if (idx >= 0 && idx < this.scrollers.length) {
+      return this.scrollers[idx];
+    }
+    return this.fallbackScroller;
+  }
+
+  build() {
+    Swiper(this.swiperController) {
+      ForEach(this.vm.channelOptions, (opt: FilterOption, idx: number) => {
+        RakuenChannelPage({
+          vm: this.vm,
+          pageIndex: idx,
+          scroller: this.scrollerFor(idx),
+          topContentOffset: this.topContentOffset,
+          onOpenTopic: (t: RakuenTopicItem) => {
+            this.onOpenTopic(t);
+          }
+        })
+      }, (opt: FilterOption) => `rakuen_tab_${opt.key}`)
+    }
+    .index(this.vm.selectedChannelIndex)
+    .loop(false)
+    .indicator(false)
+    .cachedCount(1)
+    .duration(240)
+    .curve(Curve.EaseOut)
+    .clip(false)
+    .width('100%')
+    .height('100%')
+    .onChange((index: number) => {
+      this.lastSwiperIndex = index;
+      this.vm.selectChannelByIndex(index);
+    })
   }
 }

@@ -9,6 +9,7 @@ import { ApiConstants, ChannelMeta, RouteNames, SubjectTypeCode } from '../commo
 import { DesignTokens } from '../common/DesignTokens';
 import { ContrastEvaluation, ThemeColorPreset, ThemePalette } from '../common/ThemePalette';
 import { AppSettings, WebDavConfig } from '../model/AppSettings';
+import { CAPSULE_CATEGORY_OPTIONS, normalizeCapsuleCategory } from '../model/BangumiModels';
 import { HttpClient, PingResult } from '../utils/HttpClient';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
@@ -16,7 +17,7 @@ import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { SyncActionResult, WebDavSyncService } from '../utils/WebDavSyncService';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { BASIC_NAV_CATALOG, BasicNavEntry } from '../views/DiscoverTabView';
-import { BgmNativeSegmentControl } from '../views/components/CommonComponents';
+import { BgmNativeChipBar, BgmNativeSegmentControl } from '../views/components/CommonComponents';
 
 @Builder
 export function SettingsPageBuilder() {
@@ -181,10 +182,19 @@ struct SettingsSegmentBlock {
   }
 }
 
+function buildCapsuleSettingLabels(): string[] {
+  const out: string[] = [];
+  for (let i: number = 0; i < CAPSULE_CATEGORY_OPTIONS.length; i++) {
+    out.push(CAPSULE_CATEGORY_OPTIONS[i].label);
+  }
+  return out;
+}
+
 @ComponentV2
 struct SettingsPage {
   private navPathStack: NavPathStack = new NavPathStack();
   private scroller: Scroller = new Scroller();
+  private readonly capsuleLabels: string[] = buildCapsuleSettingLabels();
   @Local session: AppSessionStore = AppSessionStore.getInstance();
 
   // Search filter (inspired by czy0729/Bangumi)
@@ -397,20 +407,13 @@ struct SettingsPage {
   }
 
   private capsuleTypeSummary(): string {
-    const k: string = this.session.settings.defaultCapsuleType;
-    if (k === 'say') {
-      return '吐槽';
+    const k: string = normalizeCapsuleCategory(this.session.settings.defaultCapsuleType);
+    for (let i: number = 0; i < CAPSULE_CATEGORY_OPTIONS.length; i++) {
+      if (CAPSULE_CATEGORY_OPTIONS[i].key === k) {
+        return CAPSULE_CATEGORY_OPTIONS[i].label;
+      }
     }
-    if (k === 'subject') {
-      return '收藏';
-    }
-    if (k === 'progress') {
-      return '进度';
-    }
-    if (k === 'blog') {
-      return '日志';
-    }
-    return '全站';
+    return '全部';
   }
 
   private rakuenChannelSummary(): string {
@@ -524,9 +527,13 @@ struct SettingsPage {
   }
 
   private capsuleTypeIndex(): number {
-    const keys: string[] = ['all', 'say', 'subject', 'progress', 'blog'];
-    const idx: number = keys.indexOf(this.session.settings.defaultCapsuleType);
-    return idx >= 0 ? idx : 0;
+    const k: string = normalizeCapsuleCategory(this.session.settings.defaultCapsuleType);
+    for (let i: number = 0; i < CAPSULE_CATEGORY_OPTIONS.length; i++) {
+      if (CAPSULE_CATEGORY_OPTIONS[i].key === k) {
+        return i;
+      }
+    }
+    return 0;
   }
 
   private rakuenChannelIndex(): number {
@@ -2002,20 +2009,45 @@ struct SettingsPage {
 
   @Builder
   private buildCapsuleSheetBody() {
-    Column({ space: 20 }) {
-      SettingsSegmentBlock({
-        title: '时间胶囊默认动态类型',
-        desc: '进入「时间胶囊」页时默认展示的全站动态分类',
-        labels: ['全站', '吐槽', '收藏', '进度', '日志'],
-        selectedIdx: this.capsuleTypeIndex(),
-        onSelect: (idx: number) => {
-          const keys: string[] = ['all', 'say', 'subject', 'progress', 'blog'];
-          this.session.settings.defaultCapsuleType = keys[idx] ?? 'all';
-          this.session.saveSettings();
-        }
-      })
+    Column({ space: 12 }) {
+      Column({ space: 3 }) {
+        Text('时间胶囊默认动态类型')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+        Text(`下次冷启动进入「时间胶囊」页时默认展示的动态分类（当前已选：${this.capsuleTypeSummary()}）`)
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+          .lineHeight(18)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      Row() {
+        BgmNativeChipBar({
+          labels: this.capsuleLabels,
+          selectedIndex: this.capsuleTypeIndex(),
+          inTitleBar: false,
+          horizontalSpace: 0,
+          verticalPadding: 6,
+          onSelectIndex: (idx: number) => {
+            if (idx >= 0 && idx < CAPSULE_CATEGORY_OPTIONS.length) {
+              this.session.settings.defaultCapsuleType = CAPSULE_CATEGORY_OPTIONS[idx].key;
+              this.session.saveSettings();
+            }
+          }
+        })
+      }
+      .width('100%')
+
+      Text('左右滑动可浏览全部 10 个分类；仅在冷启动初始化时间胶囊时生效，不会覆盖当前已切换的分类。')
+        .fontSize(12)
+        .fontColor($r('app.color.text_tertiary'))
+        .lineHeight(18)
+        .width('100%')
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder

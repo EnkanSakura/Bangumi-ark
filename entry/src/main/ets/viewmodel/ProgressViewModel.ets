@@ -58,13 +58,23 @@ export class ProgressSubjectCardVM {
 }
 
 @ObservedV2
-export class ProgressViewModel {
+export class ProgressFilterState {
+  readonly filterType: number;
+  @Trace cards: ProgressSubjectCardVM[] = [];
   @Trace isLoading: boolean = false;
   @Trace isRefreshing: boolean = false;
   @Trace errorMessage: string = '';
-  @Trace statusMessage: string = '';
+  @Trace initialized: boolean = false;
+
+  constructor(filterType: number) {
+    this.filterType = filterType;
+  }
+}
+
+@ObservedV2
+export class ProgressViewModel {
   @Trace selectedFilterType: number = CollectionTypeCode.DOING;
-  @Trace cards: ProgressSubjectCardVM[] = [];
+  @Trace selectedFilterIndex: number = 0;
 
   readonly filterOptions: FilterOption[] = [
     new FilterOption('doing', '在看', CollectionTypeCode.DOING),
@@ -72,11 +82,71 @@ export class ProgressViewModel {
     new FilterOption('on_hold', '搁置', CollectionTypeCode.ON_HOLD)
   ];
 
+  readonly localState: ProgressFilterState = new ProgressFilterState(0);
+  private readonly cloudStates: ProgressFilterState[] = [
+    new ProgressFilterState(CollectionTypeCode.DOING),
+    new ProgressFilterState(CollectionTypeCode.WISH),
+    new ProgressFilterState(CollectionTypeCode.ON_HOLD)
+  ];
+  private readonly requestVersions: Map<string, number> = new Map<string, number>();
+
   private lastLoadedVersion: number = -1;
+  private lastLoggedInUser: string = '';
   private hasLoadedOnce: boolean = false;
+
+  private nextRequestVersion(key: string): number {
+    const next: number = (this.requestVersions.get(key) ?? 0) + 1;
+    this.requestVersions.set(key, next);
+    return next;
+  }
+
+  private isLatestRequest(key: string, version: number): boolean {
+    return (this.requestVersions.get(key) ?? 0) === version;
+  }
+
+  indexOfFilter(collectionType: number): number {
+    for (let i: number = 0; i < this.filterOptions.length; i++) {
+      if (this.filterOptions[i].code === collectionType) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  stateAt(index: number): ProgressFilterState {
+    if (index >= 0 && index < this.cloudStates.length) {
+      return this.cloudStates[index];
+    }
+    return this.cloudStates[0];
+  }
+
+  activeState(): ProgressFilterState {
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    if (session.isLoggedIn && session.currentUser.username.length > 0) {
+      return this.stateAt(this.selectedFilterIndex);
+    }
+    return this.localState;
+  }
+
+  private resetCloudStates(): void {
+    for (let i: number = 0; i < this.cloudStates.length; i++) {
+      const st: ProgressFilterState = this.cloudStates[i];
+      st.cards = [];
+      st.isLoading = false;
+      st.isRefreshing = false;
+      st.errorMessage = '';
+      st.initialized = false;
+    }
+  }
 
   async ensureLoaded(): Promise<void> {
     const session: AppSessionStore = AppSessionStore.getInstance();
+    const userKey: string = session.isLoggedIn ? session.currentUser.username : '';
+    if (userKey !== this.lastLoggedInUser) {
+      this.lastLoggedInUser = userKey;
+      this.resetCloudStates();
+      this.hasLoadedOnce = false;
+    }
     if (this.hasLoadedOnce && this.lastLoadedVersion === session.progressVersion) {
       return;
     }
@@ -84,34 +154,57 @@ export class ProgressViewModel {
     await this.loadProgress(false);
   }
 
-  async refresh(): Promise<void> {
-    this.isRefreshing = true;
-    await this.loadProgress(true);
-    this.isRefreshing = false;
+  async refresh(filterIndex?: number): Promise<void> {
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    if (session.isLoggedIn && session.currentUser.username.length > 0) {
+      const idx: number = filterIndex !== undefined ? filterIndex : this.selectedFilterIndex;
+      const st: ProgressFilterState = this.stateAt(idx);
+      st.isRefreshing = true;
+      await this.loadCloudProgress(session, st, true);
+      st.isRefreshing = false;
+      return;
+    }
+    this.localState.isRefreshing = true;
+    await this.loadLocalProgress(true);
+    this.localState.isRefreshing = false;
   }
 
   async selectFilter(collectionType: number): Promise<void> {
-    if (this.selectedFilterType === collectionType) {
+    const idx: number = this.indexOfFilter(collectionType);
+    await this.selectFilterByIndex(idx);
+  }
+
+  async selectFilterByIndex(index: number): Promise<void> {
+    if (index < 0 || index >= this.filterOptions.length) {
       return;
     }
-    this.selectedFilterType = collectionType;
-    await this.loadProgress(false);
+    this.selectedFilterIndex = index;
+    this.selectedFilterType = this.filterOptions[index].code;
+    AppSessionStore.getInstance().setBarsHidden(false);
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    if (!session.isLoggedIn || session.currentUser.username.length === 0) {
+      return;
+    }
+    const st: ProgressFilterState = this.stateAt(index);
+    if (!st.initialized || (st.cards.length === 0 && !st.isLoading && st.errorMessage.length === 0)) {
+      await this.loadCloudProgress(session, st, false);
+    }
   }
 
   async loadProgress(silent: boolean): Promise<void> {
     const session: AppSessionStore = AppSessionStore.getInstance();
-    this.lastLoadedVersion = session.progressVersion;
-    if (!silent) {
-      this.isLoading = true;
+    const userKey: string = session.isLoggedIn ? session.currentUser.username : '';
+    if (userKey !== this.lastLoggedInUser) {
+      this.lastLoggedInUser = userKey;
+      this.resetCloudStates();
     }
-    this.errorMessage = '';
+    this.lastLoadedVersion = session.progressVersion;
 
     if (session.isLoggedIn && session.currentUser.username.length > 0) {
-      await this.loadCloudProgress(session);
+      await this.loadCloudProgress(session, this.stateAt(this.selectedFilterIndex), silent);
     } else {
-      await this.loadLocalProgress();
+      await this.loadLocalProgress(silent);
     }
-    this.isLoading = false;
   }
 
   private saveCloudCache(cacheKey: string, list: ProgressSubjectCardVM[]): void {
@@ -179,27 +272,44 @@ export class ProgressViewModel {
     return list;
   }
 
-  private async loadCloudProgress(session: AppSessionStore): Promise<void> {
-    const cacheKey: string = `progress_cloud_${session.currentUser.username}_${this.selectedFilterType}`;
-    if (this.cards.length === 0) {
-      const cachedList: ProgressSubjectCardVM[] = this.hydrateCloudCache(cacheKey);
-      if (cachedList.length > 0) {
-        this.cards = cachedList;
-        this.isLoading = false;
+  private async loadCloudProgress(
+    session: AppSessionStore,
+    state: ProgressFilterState,
+    silent: boolean
+  ): Promise<void> {
+    const cacheKey: string = `progress_cloud_${session.currentUser.username}_${state.filterType}`;
+    const reqVersion: number = this.nextRequestVersion(cacheKey);
+    state.initialized = true;
+    state.errorMessage = '';
+
+    if (!silent) {
+      if (state.cards.length === 0) {
+        const cachedList: ProgressSubjectCardVM[] = this.hydrateCloudCache(cacheKey);
+        if (cachedList.length > 0) {
+          state.cards = cachedList;
+          state.isLoading = false;
+        } else {
+          state.isLoading = true;
+        }
       }
     }
+
     const res: RepoResponse<PagedResult<UserCollectionItem>> = await BangumiRepository.fetchUserCollections(
       session.currentUser.username,
       SubjectTypeCode.ANIME,
-      this.selectedFilterType,
+      state.filterType,
       session.accessToken,
       20,
       0
     );
+    if (!this.isLatestRequest(cacheKey, reqVersion)) {
+      return;
+    }
     if (!res.ok) {
-      if (this.cards.length === 0) {
-        this.errorMessage = res.errorMessage;
+      if (state.cards.length === 0) {
+        state.errorMessage = res.errorMessage;
       }
+      state.isLoading = false;
       return;
     }
 
@@ -217,7 +327,8 @@ export class ProgressViewModel {
       vm.isCloud = true;
       list.push(vm);
     }
-    this.cards = list;
+    state.cards = list;
+    state.isLoading = false;
 
     const maxEpFetch: number = Math.min(list.length, 8);
     const tasks: Promise<void>[] = [];
@@ -225,6 +336,9 @@ export class ProgressViewModel {
       tasks.push(this.hydrateCloudEpisodes(list[i], session.accessToken));
     }
     await Promise.all(tasks);
+    if (!this.isLatestRequest(cacheKey, reqVersion)) {
+      return;
+    }
     if (list.length > 0) {
       this.saveCloudCache(cacheKey, list);
     }
@@ -247,7 +361,15 @@ export class ProgressViewModel {
     }
   }
 
-  private async loadLocalProgress(): Promise<void> {
+  private async loadLocalProgress(silent: boolean): Promise<void> {
+    const state: ProgressFilterState = this.localState;
+    const reqVersion: number = this.nextRequestVersion('progress_local');
+    state.initialized = true;
+    state.errorMessage = '';
+    if (!silent && state.cards.length === 0) {
+      state.isLoading = true;
+    }
+
     const records: LocalTrackedRecord[] = BangumiRepository.loadLocalTracked();
     const list: ProgressSubjectCardVM[] = [];
     for (let i: number = 0; i < records.length; i++) {
@@ -263,13 +385,17 @@ export class ProgressViewModel {
       vm.isCloud = false;
       list.push(vm);
     }
-    this.cards = list;
+    state.cards = list;
+    state.isLoading = false;
 
     const tasks: Promise<void>[] = [];
     for (let i: number = 0; i < list.length; i++) {
       tasks.push(this.hydrateLocalEpisodes(list[i], records[i]));
     }
     await Promise.all(tasks);
+    if (!this.isLatestRequest('progress_local', reqVersion)) {
+      return;
+    }
   }
 
   private applyStatusSets(eps: EpisodeItem[], watchedSet: Set<number>, wishSet: Set<number>, dropSet: Set<number>): number {
@@ -318,10 +444,10 @@ export class ProgressViewModel {
   }
 
   async importTodayPopularAnime(): Promise<string> {
-    this.isLoading = true;
+    this.localState.isLoading = true;
     const calRes: RepoResponse<CalendarDayGroup[]> = await BangumiRepository.fetchCalendar();
     if (!calRes.ok || calRes.data.length === 0) {
-      this.isLoading = false;
+      this.localState.isLoading = false;
       return calRes.errorMessage.length > 0 ? calRes.errorMessage : '获取今日放送失败';
     }
     const jsDay: number = new Date().getDay();
@@ -338,7 +464,7 @@ export class ProgressViewModel {
       await BangumiRepository.addOrUpdateLocalTracked(targetItems[i], [], [], []);
     }
     AppSessionStore.getInstance().notifyProgressChanged();
-    await this.loadProgress(false);
+    await this.loadLocalProgress(false);
     return `已加入 ${pickCount} 部今日放送番剧到本地追番`;
   }
 
@@ -493,6 +619,6 @@ export class ProgressViewModel {
   async removeLocalCard(subjectId: number): Promise<void> {
     await BangumiRepository.removeLocalTracked(subjectId);
     AppSessionStore.getInstance().notifyProgressChanged();
-    await this.loadLocalProgress();
+    await this.loadLocalProgress(false);
   }
 }

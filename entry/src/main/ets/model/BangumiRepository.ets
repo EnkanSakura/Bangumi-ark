@@ -40,6 +40,7 @@ import {
   BgmUserRaw,
   BlogDetailData,
   CalendarDayGroup,
+  CapsuleScope,
   CatalogDetailData,
   CatalogItem,
   ChannelBlogItem,
@@ -57,6 +58,7 @@ import {
   GroupItem,
   InfoboxRow,
   LocalTrackedRecord,
+  PaginationInfo,
   PersonDetailData,
   PersonSubjectWork,
   PersonVoicedCharacter,
@@ -67,25 +69,31 @@ import {
   SubjectBoardData,
   SubjectCommentItem,
   SubjectItem,
+  SubjectReviewsPageData,
   SubjectTagItem,
   SubjectTopicItem,
+  TimelineActorHint,
   TimelineEventItem,
+  TimelinePageData,
   TopicDetailData,
   TopicReplyItem,
   UserCollectionItem,
   UserProfile,
-  YearbookSection
+  YearbookSection,
+  normalizeCapsuleCategory
 } from './BangumiModels';
 
 export class RepoResponse<T> {
   ok: boolean = false;
   data: T;
   errorMessage: string = '';
+  statusCode: number = 0;
 
-  constructor(ok: boolean, data: T, errorMessage: string = '') {
+  constructor(ok: boolean, data: T, errorMessage: string = '', statusCode: number = 0) {
     this.ok = ok;
     this.data = data;
     this.errorMessage = errorMessage;
+    this.statusCode = statusCode;
   }
 }
 
@@ -848,6 +856,41 @@ export class BangumiRepository {
     return new RepoResponse<SubjectBoardData>(true, board);
   }
 
+  static async fetchSubjectReviews(
+    subjectId: number,
+    page: number = 1
+  ): Promise<RepoResponse<SubjectReviewsPageData>> {
+    const webBase: string = BangumiRepository.currentWebBase();
+    const safePage: number = page < 1 ? 1 : page;
+    const url: string = `${webBase}/subject/${subjectId}/reviews?page=${safePage}`;
+    const res: HttpResult = await HttpClient.getHtml(url);
+    const out: SubjectReviewsPageData = new SubjectReviewsPageData();
+    out.currentPage = safePage;
+    out.totalPages = safePage;
+    if (!res.ok) {
+      return new RepoResponse<SubjectReviewsPageData>(false, out, res.errorMessage);
+    }
+    const items: ChannelBlogItem[] = HtmlParser.parseBlogList(res.body, webBase, 40);
+    const pager: PaginationInfo = HtmlParser.parsePaginationInfo(res.body);
+    out.items = items;
+    out.currentPage = pager.currentPage >= safePage ? pager.currentPage : safePage;
+    out.totalPages = pager.totalPages >= out.currentPage ? pager.totalPages : out.currentPage;
+    // Live edge case: Bangumi can report (1/30) while the final page returns 0 entries.
+    out.hasMore = items.length > 0 && pager.hasMore && out.currentPage < out.totalPages;
+    return new RepoResponse<SubjectReviewsPageData>(true, out);
+  }
+
+  static async fetchSubjectBoardTopicsFull(subjectId: number): Promise<RepoResponse<SubjectTopicItem[]>> {
+    const webBase: string = BangumiRepository.currentWebBase();
+    const url: string = `${webBase}/subject/${subjectId}/board`;
+    const res: HttpResult = await HttpClient.getHtml(url);
+    if (!res.ok) {
+      return new RepoResponse<SubjectTopicItem[]>(false, [], res.errorMessage);
+    }
+    const items: SubjectTopicItem[] = HtmlParser.parseSubjectTopics(res.body, webBase, 0);
+    return new RepoResponse<SubjectTopicItem[]>(true, items);
+  }
+
   static async fetchAnitabiLandmarks(subjectId: number): Promise<RepoResponse<AnitabiSubjectData>> {
     const out: AnitabiSubjectData = new AnitabiSubjectData();
     out.subjectId = subjectId;
@@ -1034,16 +1077,114 @@ export class BangumiRepository {
     return new RepoResponse<TopicDetailData | null>(true, detail);
   }
 
-  static async fetchPublicTimeline(category: string = 'all'): Promise<RepoResponse<TimelineEventItem[]>> {
+  static async fetchTimeline(
+    category: string = 'all',
+    scope: CapsuleScope = 'all',
+    page: number = 1,
+    webCookie: string = '',
+    selfUsername: string = '',
+    actor?: TimelineActorHint
+  ): Promise<RepoResponse<TimelinePageData>> {
     const webBase: string = BangumiRepository.currentWebBase();
-    const query: string = category === 'all' ? '' : `?type=${encodeURIComponent(category)}`;
-    const url: string = `${webBase}/timeline${query}`;
-    const res: HttpResult = await HttpClient.getHtml(url);
-    if (!res.ok) {
-      return new RepoResponse<TimelineEventItem[]>(false, [], res.errorMessage);
+    const normCat: string = normalizeCapsuleCategory(category);
+    const safePage: number = page < 1 ? 1 : page;
+    const params: string[] = [];
+    if (normCat !== 'all') {
+      params.push(`type=${encodeURIComponent(normCat)}`);
     }
-    const events: TimelineEventItem[] = HtmlParser.parseTimelineEvents(res.body, webBase);
-    return new RepoResponse<TimelineEventItem[]>(true, events);
+    if (safePage > 1) {
+      params.push(`page=${safePage}`);
+      params.push('ajax=1');
+    }
+    const querySuffix: string = params.length > 0 ? `?${params.join('&')}` : '';
+
+    if (scope === 'friends') {
+      if (webCookie.trim().length === 0) {
+        return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), '请先登录网页版后再查看好友动态', 401);
+      }
+      const url: string = `${webBase}/timeline${querySuffix}`;
+      const res: HttpResult = await HttpClient.getHtml(url, webCookie);
+      if (!res.ok) {
+        return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), res.errorMessage, res.statusCode);
+      }
+      if (HtmlParser.isGuestTimelineHtml(res.body)) {
+        return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), '网页登录态已失效，请重新同步 Cookie', 401);
+      }
+      const data: TimelinePageData = HtmlParser.parseTimelinePage(res.body, webBase, false);
+      // Guard mid-session cookie expiry on ajax=1 page>1: Bangumi returns global items with empty #tmlPager (no prev link).
+      if (safePage > 1 && data.items.length > 0 && res.body.includes('id="tmlPager"') &&
+        !res.body.includes('上一页') && !res.body.includes(`page=${safePage - 1}`) && !res.body.includes('page=1')) {
+        return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), '网页登录态已失效，请重新同步 Cookie', 401);
+      }
+      if (safePage > data.currentPage) {
+        data.currentPage = safePage;
+      }
+      if (data.totalPages < data.currentPage) {
+        data.totalPages = data.currentPage;
+      }
+      if (data.items.length === 0) {
+        data.hasMore = false;
+      }
+      return new RepoResponse<TimelinePageData>(true, data, '', res.statusCode);
+    }
+
+    if (scope === 'self') {
+      const handle: string = selfUsername.trim();
+      if (handle.length === 0) {
+        return new RepoResponse<TimelinePageData>(
+          false,
+          new TimelinePageData(),
+          '请先使用 Access Token 登录以查看个人时间胶囊',
+          401
+        );
+      }
+      const url: string = `${webBase}/user/${encodeURIComponent(handle)}/timeline${querySuffix}`;
+      const effectiveCookie: string = webCookie.trim().length > 0 ? webCookie : '';
+      const res: HttpResult = await HttpClient.getHtml(url, effectiveCookie);
+      if (!res.ok) {
+        return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), res.errorMessage, res.statusCode);
+      }
+      if (HtmlParser.isUserNotFoundHtml(res.body)) {
+        return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), '未找到对应的 Bangumi 用户动态', 404);
+      }
+      const effectiveActor: TimelineActorHint = {
+        id: (actor?.id ?? '').trim().length > 0 ? (actor?.id ?? '').trim() : handle,
+        name: (actor?.name ?? '').trim(),
+        avatar: (actor?.avatar ?? '').trim()
+      };
+      const data: TimelinePageData = HtmlParser.parseTimelinePage(res.body, webBase, true, effectiveActor);
+      if (safePage > data.currentPage) {
+        data.currentPage = safePage;
+      }
+      if (data.totalPages < data.currentPage) {
+        data.totalPages = data.currentPage;
+      }
+      if (data.items.length === 0) {
+        data.hasMore = false;
+      }
+      return new RepoResponse<TimelinePageData>(true, data, '', res.statusCode);
+    }
+
+    // Strictly omit cookies for global ('all') scope so logged-in users still see public timeline.
+    const url: string = `${webBase}/timeline${querySuffix}`;
+    const res: HttpResult = await HttpClient.getHtml(url, '');
+    if (!res.ok) {
+      return new RepoResponse<TimelinePageData>(false, new TimelinePageData(), res.errorMessage, res.statusCode);
+    }
+    const data: TimelinePageData = HtmlParser.parseTimelinePage(res.body, webBase, false);
+    if (safePage > data.currentPage) {
+      data.currentPage = safePage;
+    }
+    if (data.totalPages < data.currentPage) {
+      data.totalPages = data.currentPage;
+    }
+    data.hasMore = false;
+    return new RepoResponse<TimelinePageData>(true, data, '', res.statusCode);
+  }
+
+  static async fetchPublicTimeline(category: string = 'all'): Promise<RepoResponse<TimelineEventItem[]>> {
+    const res: RepoResponse<TimelinePageData> = await BangumiRepository.fetchTimeline(category, 'all', 1, '', '');
+    return new RepoResponse<TimelineEventItem[]>(res.ok, res.data.items, res.errorMessage, res.statusCode);
   }
 
   static async fetchChannelFeatured(slug: string, cookie: string = ''): Promise<RepoResponse<ChannelFeaturedItem[]>> {

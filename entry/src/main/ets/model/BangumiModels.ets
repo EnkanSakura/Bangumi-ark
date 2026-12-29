@@ -645,6 +645,59 @@ export class EpisodeDiscussionData {
   replies: TopicReplyItem[] = [];
 }
 
+export interface CapsuleCategoryOption {
+  key: string;
+  label: string;
+}
+
+export const CAPSULE_CATEGORY_OPTIONS: CapsuleCategoryOption[] = [
+  { key: 'all', label: '全部' },
+  { key: 'say', label: '吐槽' },
+  { key: 'subject', label: '收藏' },
+  { key: 'progress', label: '进度' },
+  { key: 'blog', label: '日志' },
+  { key: 'mono', label: '人物' },
+  { key: 'relation', label: '好友' },
+  { key: 'group', label: '小组' },
+  { key: 'wiki', label: '维基' },
+  { key: 'index', label: '目录' }
+];
+
+export type CapsuleScope = 'all' | 'friends' | 'self';
+
+export interface TimelineActorHint {
+  id?: string;
+  name?: string;
+  avatar?: string;
+}
+
+export interface TimelineTargetItem {
+  kind: string;
+  id: number;
+  slug: string;
+  title: string;
+  subtitle: string;
+  image: string;
+  topicType: string;
+  webUrl: string;
+}
+
+export function normalizeCapsuleCategory(key: string): string {
+  const trimmed: string = key.trim();
+  for (let i: number = 0; i < CAPSULE_CATEGORY_OPTIONS.length; i++) {
+    if (CAPSULE_CATEGORY_OPTIONS[i].key === trimmed) {
+      return trimmed;
+    }
+  }
+  return 'all';
+}
+
+export class PaginationInfo {
+  currentPage: number = 1;
+  totalPages: number = 1;
+  hasMore: boolean = false;
+}
+
 export class TimelineEventItem {
   id: string = '';
   userName: string = '';
@@ -655,6 +708,30 @@ export class TimelineEventItem {
   subjectCover: string = '';
   commentQuote: string = '';
   timeText: string = '';
+  eventKind?: string;
+  blogId?: number;
+  blogTitle?: string;
+  characterId?: number;
+  personId?: number;
+  groupSlug?: string;
+  groupName?: string;
+  catalogId?: number;
+  catalogTitle?: string;
+  topicId?: number;
+  topicType?: string;
+  topicTitle?: string;
+  targetUserId?: string;
+  targetUserName?: string;
+  eventImage?: string;
+  webUrl?: string;
+  targets?: TimelineTargetItem[];
+}
+
+export class TimelinePageData {
+  items: TimelineEventItem[] = [];
+  currentPage: number = 1;
+  totalPages: number = 1;
+  hasMore: boolean = false;
 }
 
 // ==================== Channel & Discovery Feature Entities ====================
@@ -730,6 +807,18 @@ export class SubjectTopicItem {
 export class SubjectBoardData {
   blogs: ChannelBlogItem[] = [];
   topics: SubjectTopicItem[] = [];
+}
+
+export class SubjectReviewsPageData {
+  items: ChannelBlogItem[] = [];
+  currentPage: number = 1;
+  totalPages: number = 1;
+  hasMore: boolean = false;
+}
+
+export class SubjectTopicsFullData {
+  items: SubjectTopicItem[] = [];
+  fetchedAtMs: number = 0;
 }
 
 export interface AnitabiPointRaw {

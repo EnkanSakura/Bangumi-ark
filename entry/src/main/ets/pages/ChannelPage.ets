@@ -642,19 +642,6 @@ struct ChannelPage {
         title: {
           mainTitle: `${this.vm.channelTitle}频道`,
           subTitle: '注目榜 · 好友关注 · 日志 · 帖子 · 标签'
-        },
-        menu: {
-          value: [
-            {
-              content: {
-                label: '刷新',
-                icon: $r('sys.symbol.arrow_clockwise'),
-                action: () => {
-                  this.vm.refresh();
-                }
-              }
-            }
-          ]
         }
       }
     })

@@ -119,6 +119,47 @@ export class ImmersiveHelper {
     }
   }
 
+  /**
+   * Build immersive material for native Select trigger button (API 26+).
+   */
+  static buildSelectButtonMaterial(styleKey: string): uiMaterial.Material | undefined {
+    if (styleKey === 'off') {
+      try {
+        return uiMaterial.Material.empty;
+      } catch (e) {
+        return undefined;
+      }
+    }
+    try {
+      return new uiMaterial.ImmersiveMaterial({
+        style: styleKey === 'regular' ? uiMaterial.ImmersiveStyle.THIN : uiMaterial.ImmersiveStyle.ULTRA_THIN,
+        applyShadow: true,
+        interactive: true,
+        lightEffect: {}
+      });
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /**
+   * Build immersive material for native Select floating dropdown menu (API 26+).
+   */
+  static buildSelectMenuMaterial(styleKey: string): uiMaterial.Material | undefined {
+    if (styleKey === 'off') {
+      return undefined;
+    }
+    try {
+      return new uiMaterial.ImmersiveMaterial({
+        style: styleKey === 'regular' ? uiMaterial.ImmersiveStyle.REGULAR : uiMaterial.ImmersiveStyle.THIN,
+        applyShadow: true,
+        interactive: false
+      });
+    } catch (e) {
+      return undefined;
+    }
+  }
+
   static buildHdsMaterialEffect(styleKey: string): SystemMaterialParams {
     if (styleKey === 'off') {
       const noneParams: SystemMaterialParams = {

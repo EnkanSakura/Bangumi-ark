@@ -11,17 +11,28 @@ import {
   GroupDetailData,
   GroupItem,
   GroupTopicSummary,
+  PaginationInfo,
   RakuenTopicItem,
   SubjectCommentItem,
   SubjectItem,
   SubjectTopicItem,
+  TimelineActorHint,
   TimelineEventItem,
+  TimelinePageData,
+  TimelineTargetItem,
   TopicDetailData,
   TopicReplyItem,
   YearbookItem,
   YearbookSection
 } from '../model/BangumiModels';
 import { ApiConstants, ChannelMeta } from '../common/Constants';
+
+interface ClassifiedTimelineLink {
+  kind: string;
+  id: number;
+  slug: string;
+  topicType: string;
+}
 
 export class HtmlParser {
   static normalizeImageUrl(raw: string, webBase: string = ApiConstants.WEB_BASE): string {
@@ -241,81 +252,652 @@ export class HtmlParser {
     return HtmlParser.parseCommentFloors(html, webBase, 100);
   }
 
-  static parseTimelineEvents(html: string, webBase: string = ApiConstants.WEB_BASE): TimelineEventItem[] {
+  static parsePaginationInfo(html: string): PaginationInfo {
+    const info: PaginationInfo = new PaginationInfo();
+    if (html.length === 0) {
+      return info;
+    }
+
+    let pagerHtml: string = '';
+    const pageInnerMatch: RegExpMatchArray | null = html.match(/<div[^>]*class="[^"]*page_inner[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+    if (pageInnerMatch !== null && pageInnerMatch.length > 1) {
+      pagerHtml = pageInnerMatch[1];
+    } else {
+      const tmlPagerMatch: RegExpMatchArray | null = html.match(/<div[^>]*id="tmlPager"[^>]*>([\s\S]*?)<\/div>/);
+      if (tmlPagerMatch !== null && tmlPagerMatch.length > 1) {
+        pagerHtml = tmlPagerMatch[1];
+      }
+    }
+    if (pagerHtml.trim().length === 0) {
+      return info;
+    }
+
+    let currentPage: number = 1;
+    let totalPages: number = 1;
+    let hasExplicitTotal: boolean = false;
+
+    const edgeMatch: RegExpMatchArray | null = pagerHtml.match(/class="p_edge"[^>]*>\s*\((?:&nbsp;|\s)*(\d+)(?:&nbsp;|\s)*\/(?:&nbsp;|\s)*(\d+)(?:&nbsp;|\s)*\)/);
+    if (edgeMatch !== null && edgeMatch.length > 2) {
+      const curParsed: number = Number.parseInt(edgeMatch[1], 10);
+      const totParsed: number = Number.parseInt(edgeMatch[2], 10);
+      if (!Number.isNaN(curParsed) && curParsed >= 1) {
+        currentPage = curParsed;
+      }
+      if (!Number.isNaN(totParsed) && totParsed >= 1) {
+        totalPages = totParsed;
+        hasExplicitTotal = true;
+      }
+    }
+
+    const curMatch: RegExpMatchArray | null = pagerHtml.match(/class="p_cur"[^>]*>\s*(\d+)\s*</);
+    if (curMatch !== null && curMatch.length > 1) {
+      const curParsed: number = Number.parseInt(curMatch[1], 10);
+      if (!Number.isNaN(curParsed) && curParsed >= 1) {
+        currentPage = curParsed;
+      }
+    }
+
+    let maxLinkedPage: number = currentPage;
+    let hasNextIndicator: boolean = false;
+    const linkRegex: RegExp = /<a[^>]+href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
+    let linkMatch: RegExpExecArray | null = linkRegex.exec(pagerHtml);
+    while (linkMatch !== null) {
+      const href: string = linkMatch[1];
+      const text: string = HtmlParser.decodeEntities(linkMatch[2].replace(/<[^>]+>/g, '')).trim();
+      const pageQueryMatch: RegExpMatchArray | null = href.match(/[?&]page=(\d+)/);
+      const pageHtmlMatch: RegExpMatchArray | null = href.match(/\/(\d+)\.html(?:\?|$)/);
+      if (pageQueryMatch !== null && pageQueryMatch.length > 1) {
+        const pNum: number = Number.parseInt(pageQueryMatch[1], 10);
+        if (!Number.isNaN(pNum) && pNum > maxLinkedPage) {
+          maxLinkedPage = pNum;
+        }
+      } else if (pageHtmlMatch !== null && pageHtmlMatch.length > 1) {
+        const pNum: number = Number.parseInt(pageHtmlMatch[1], 10);
+        if (!Number.isNaN(pNum) && pNum > maxLinkedPage) {
+          maxLinkedPage = pNum;
+        }
+      }
+      if (/^\d+$/.test(text)) {
+        const tNum: number = Number.parseInt(text, 10);
+        if (!Number.isNaN(tNum) && tNum > maxLinkedPage) {
+          maxLinkedPage = tNum;
+        }
+      }
+      if (
+        text === '››' ||
+        text === '»' ||
+        text === '›|' ||
+        text.includes('下一页') ||
+        text.includes('下页') ||
+        text.includes('更早') ||
+        text.includes('加载更多') ||
+        linkMatch[2].includes('&rsaquo;') ||
+        linkMatch[2].includes('&raquo;')
+      ) {
+        hasNextIndicator = true;
+      }
+      linkMatch = linkRegex.exec(pagerHtml);
+    }
+
+    if (!hasExplicitTotal) {
+      totalPages = maxLinkedPage >= currentPage ? maxLinkedPage : currentPage;
+    } else if (totalPages < currentPage) {
+      totalPages = currentPage;
+    }
+
+    info.currentPage = currentPage;
+    info.totalPages = totalPages;
+    if (hasExplicitTotal) {
+      info.hasMore = currentPage < totalPages;
+    } else {
+      info.hasMore = maxLinkedPage > currentPage || hasNextIndicator;
+      if (info.hasMore && info.totalPages <= currentPage) {
+        info.totalPages = currentPage + 1;
+      }
+    }
+    return info;
+  }
+
+  static isGuestTimelineHtml(html: string): boolean {
+    if (html.length === 0) {
+      return false;
+    }
+    return html.includes('class="guest login"') || html.includes('所有人的时间胶囊');
+  }
+
+  static isUserNotFoundHtml(html: string): boolean {
+    if (html.length === 0) {
+      return false;
+    }
+    if (html.includes('id="colunmNotice"') || html.includes('数据库中没有查询到该用户的信息')) {
+      return true;
+    }
+    // Full HTML document without #timeline indicates missing/invalid user profile page.
+    // Empty ajax=1 pagination fragments omit <html and must return false.
+    return html.includes('<html') && !html.includes('id="timeline"');
+  }
+
+  private static findFirstBoundary(text: string, markers: string[]): number {
+    let best: number = text.length;
+    for (let i: number = 0; i < markers.length; i++) {
+      const idx: number = text.indexOf(markers[i]);
+      if (idx >= 0 && idx < best) {
+        best = idx;
+      }
+    }
+    return best;
+  }
+
+  private static targetKey(kind: string, id: number, slug: string): string {
+    return id > 0 ? `${kind}:${id}` : `${kind}:${slug}`;
+  }
+
+  private static classifyLinkHref(href: string): ClassifiedTimelineLink | null {
+    const blogMatch: RegExpMatchArray | null = href.match(/\/blog\/(\d+)(?:[/?#]|$)/);
+    if (blogMatch !== null && blogMatch.length > 1) {
+      const id: number = Number.parseInt(blogMatch[1], 10);
+      if (!Number.isNaN(id) && id > 0) {
+        return { kind: 'blog', id: id, slug: '', topicType: '' };
+      }
+    }
+    const topicMatch: RegExpMatchArray | null = href.match(/\/(group|subject)\/topic\/(\d+)(?:[/?#]|$)/);
+    if (topicMatch !== null && topicMatch.length > 2) {
+      const id: number = Number.parseInt(topicMatch[2], 10);
+      if (!Number.isNaN(id) && id > 0) {
+        return { kind: 'topic', id: id, slug: '', topicType: topicMatch[1] };
+      }
+    }
+    const catalogMatch: RegExpMatchArray | null = href.match(/\/index\/(\d+)(?:[/?#]|$)/);
+    if (catalogMatch !== null && catalogMatch.length > 1) {
+      const id: number = Number.parseInt(catalogMatch[1], 10);
+      if (!Number.isNaN(id) && id > 0) {
+        return { kind: 'catalog', id: id, slug: '', topicType: '' };
+      }
+    }
+    const groupMatch: RegExpMatchArray | null = href.match(/\/group\/([^/"'?#]+)(?:[/?#]|$)/);
+    if (groupMatch !== null && groupMatch.length > 1) {
+      const slug: string = HtmlParser.decodeEntities(groupMatch[1]).trim();
+      if (slug.length > 0 && slug !== 'topic') {
+        return { kind: 'group', id: 0, slug: slug, topicType: '' };
+      }
+    }
+    const charMatch: RegExpMatchArray | null = href.match(/\/character\/(\d+)(?:[/?#]|$)/);
+    if (charMatch !== null && charMatch.length > 1) {
+      const id: number = Number.parseInt(charMatch[1], 10);
+      if (!Number.isNaN(id) && id > 0) {
+        return { kind: 'character', id: id, slug: '', topicType: '' };
+      }
+    }
+    const personMatch: RegExpMatchArray | null = href.match(/\/person\/(\d+)(?:[/?#]|$)/);
+    if (personMatch !== null && personMatch.length > 1) {
+      const id: number = Number.parseInt(personMatch[1], 10);
+      if (!Number.isNaN(id) && id > 0) {
+        return { kind: 'person', id: id, slug: '', topicType: '' };
+      }
+    }
+    const subjectMatch: RegExpMatchArray | null = href.match(/\/subject\/(\d+)(?:[/?#]|$)/);
+    if (subjectMatch !== null && subjectMatch.length > 1) {
+      const id: number = Number.parseInt(subjectMatch[1], 10);
+      if (!Number.isNaN(id) && id > 0) {
+        return { kind: 'subject', id: id, slug: '', topicType: '' };
+      }
+    }
+    const userMatch: RegExpMatchArray | null = href.match(/\/user\/([^/"'?#]+)(?:[/?#]|$)/);
+    if (userMatch !== null && userMatch.length > 1) {
+      const slug: string = HtmlParser.decodeEntities(userMatch[1]).trim();
+      if (slug.length > 0) {
+        return { kind: 'relation', id: 0, slug: slug, topicType: '' };
+      }
+    }
+    return null;
+  }
+
+  private static buildTargetWebUrl(
+    kind: string,
+    id: number,
+    slug: string,
+    topicType: string,
+    webBase: string
+  ): string {
+    if (kind === 'blog' && id > 0) {
+      return `${webBase}/blog/${id}`;
+    }
+    if (kind === 'topic' && id > 0) {
+      return `${webBase}/rakuen/topic/${topicType.length > 0 ? topicType : 'group'}/${id}`;
+    }
+    if (kind === 'catalog' && id > 0) {
+      return `${webBase}/index/${id}`;
+    }
+    if (kind === 'group' && slug.length > 0) {
+      return `${webBase}/group/${slug}`;
+    }
+    if (kind === 'character' && id > 0) {
+      return `${webBase}/character/${id}`;
+    }
+    if (kind === 'person' && id > 0) {
+      return `${webBase}/person/${id}`;
+    }
+    if (kind === 'subject' && id > 0) {
+      return `${webBase}/subject/${id}`;
+    }
+    if (kind === 'relation' && slug.length > 0) {
+      return `${webBase}/user/${slug}`;
+    }
+    return '';
+  }
+
+  static parseTimelineEvents(
+    html: string,
+    webBase: string = ApiConstants.WEB_BASE,
+    isUserProfile: boolean = false,
+    actor?: TimelineActorHint
+  ): TimelineEventItem[] {
     const events: TimelineEventItem[] = [];
-    const liRegex: RegExp = /<li id="tml_(\d+)"[^>]*>([\s\S]*?)<\/li>/g;
+    const liRegex: RegExp = /<li id="tml_(\d+)"([^>]*)>([\s\S]*?)<\/li>/g;
+    const headerMarkers: string[] = [
+      '<div class="card',
+      '<div class="collectInfo',
+      '<div class="quote',
+      '<div class="comment',
+      '<div class="info_sub',
+      '<div class="imgs',
+      '<div class="likes_grid',
+      '<div class="post_actions',
+      '<p class="status',
+      '<p class="date"'
+    ];
+    const actorHintId: string = (actor?.id ?? '').trim();
+    const actorHintName: string = (actor?.name ?? '').trim();
+    const actorHintAvatar: string = (actor?.avatar ?? '').trim();
+
     let match: RegExpExecArray | null = liRegex.exec(html);
     while (match !== null && events.length < 40) {
       const tmlId: string = match[1];
-      const block: string = match[2];
+      const liAttrs: string = match[2];
+      const block: string = match[3];
       const item: TimelineEventItem = new TimelineEventItem();
       item.id = tmlId;
 
-      const avMatch: RegExpMatchArray | null = block.match(/background-image:url\('([^']+)'\)/);
+      let actorUserId: string = '';
+      const dataUserMatch: RegExpMatchArray | null = liAttrs.match(/data-item-user="([^"]+)"/);
+      if (dataUserMatch !== null && dataUserMatch.length > 1) {
+        actorUserId = HtmlParser.decodeEntities(dataUserMatch[1]).trim();
+      }
+      if (isUserProfile && actorUserId.length === 0 && actorHintId.length > 0) {
+        actorUserId = actorHintId;
+      }
+
+      const avMatch: RegExpMatchArray | null = block.match(/background-image:\s*url\((?:&quot;|['"])?([^'")]+?)(?:&quot;|['"])?\)/);
       if (avMatch !== null && avMatch.length > 1) {
         item.userAvatar = HtmlParser.normalizeImageUrl(avMatch[1], webBase);
+      } else if (isUserProfile && actorHintAvatar.length > 0) {
+        item.userAvatar = HtmlParser.normalizeImageUrl(actorHintAvatar, webBase);
       }
 
-      const infoMatch: RegExpMatchArray | null = block.match(/<span class="info[^"]*">([\s\S]*?)(?=<div class="card|<div class="collectInfo|<div class="quote|<p class="date"|<\/span>)/);
-      if (infoMatch !== null && infoMatch.length > 1) {
-        const infoHtml: string = infoMatch[1];
-        const userLink: RegExpMatchArray | null = infoHtml.match(/<a[^>]+href="[^"]*\/user\/[^"]*"[^>]*>([\s\S]*?)<\/a>/);
-        if (userLink !== null && userLink.length > 1) {
-          item.userName = HtmlParser.stripHtml(userLink[1]);
+      // Extract headline area up to structural section boundary so nested <span> never truncates it
+      // and <div class="post_actions date"> (/group/topic/366561 "API") is excluded.
+      let headerHtml: string = '';
+      const infoOpenMatch: RegExpMatchArray | null = block.match(/<span class="info[^"]*">/);
+      if (infoOpenMatch !== null && infoOpenMatch.index !== undefined) {
+        const infoStart: number = infoOpenMatch.index + infoOpenMatch[0].length;
+        const infoArea: string = block.substring(infoStart);
+        const endIdx: number = HtmlParser.findFirstBoundary(infoArea, headerMarkers);
+        headerHtml = infoArea.substring(0, endIdx);
+        if (endIdx === infoArea.length) {
+          headerHtml = headerHtml.replace(/<\/span>\s*$/, '');
         }
-        const cleanedAction: string = HtmlParser.stripHtml(infoHtml);
-        if (item.userName.length > 0 && cleanedAction.startsWith(item.userName)) {
-          item.actionText = cleanedAction.substring(item.userName.length).trim();
-        } else {
-          item.actionText = cleanedAction;
+      }
+
+      // Determine actor userName; on user profile pages (/user/{id}/timeline), info_full omits actor link.
+      let actorLinkMatched: boolean = false;
+      if (isUserProfile) {
+        item.userName = actorHintName.length > 0 ? actorHintName : actorHintId;
+      } else if (headerHtml.length > 0) {
+        const userLinkRegex: RegExp = /<a[^>]+href="[^"]*\/user\/([^/"'?#]+)"[^>]*>([\s\S]*?)<\/a>/g;
+        let um: RegExpExecArray | null = userLinkRegex.exec(headerHtml);
+        while (um !== null) {
+          const uid: string = HtmlParser.decodeEntities(um[1]).trim();
+          const uname: string = HtmlParser.stripHtml(um[2]);
+          if (actorUserId.length > 0 && uid === actorUserId) {
+            if (uname.length > 0 && item.userName.length === 0) {
+              item.userName = uname;
+              actorLinkMatched = true;
+              break;
+            }
+          } else if (actorUserId.length === 0 && uname.length > 0 && item.userName.length === 0) {
+            item.userName = uname;
+            actorUserId = uid;
+            actorLinkMatched = true;
+            break;
+          }
+          um = userLinkRegex.exec(headerHtml);
+        }
+        if (!actorLinkMatched && item.userName.length === 0 && actorUserId.length > 0) {
+          item.userName = actorUserId;
         }
       }
 
-      const subjIdMatch: RegExpMatchArray | null = block.match(/\/subject\/(\d+)/);
-      if (subjIdMatch !== null && subjIdMatch.length > 1) {
-        const sid: number = Number.parseInt(subjIdMatch[1], 10);
-        item.subjectId = Number.isNaN(sid) ? 0 : sid;
-      }
-
-      const subjCnMatch: RegExpMatchArray | null = block.match(/data-subject-name-cn="([^"]+)"/);
-      if (subjCnMatch !== null && subjCnMatch.length > 1) {
-        item.subjectTitle = HtmlParser.decodeEntities(subjCnMatch[1]).trim();
+      const cleanedAction: string = HtmlParser.stripHtml(headerHtml);
+      if (!isUserProfile && item.userName.length > 0 && cleanedAction.startsWith(item.userName)) {
+        item.actionText = cleanedAction.substring(item.userName.length).trim();
       } else {
-        const subjLinkMatch: RegExpMatchArray | null = block.match(/<a[^>]+href="[^"]*\/subject\/\d+"[^>]*>([\s\S]*?)<\/a>/);
-        if (subjLinkMatch !== null && subjLinkMatch.length > 1) {
-          const titleCandidate: string = HtmlParser.stripHtml(subjLinkMatch[1]);
-          if (titleCandidate.length > 0) {
-            item.subjectTitle = titleCandidate;
+        item.actionText = cleanedAction;
+      }
+
+      // Quote / status / info_sub content
+      const statusMatch: RegExpMatchArray | null = block.match(/<p class="status">([\s\S]*?)<\/p>/);
+      const hasStatus: boolean = statusMatch !== null && statusMatch.length > 1;
+      const quoteMatch: RegExpMatchArray | null = block.match(/<div class="(?:quote|comment)">([\s\S]*?)<\/div>/);
+      const infoSubMatch: RegExpMatchArray | null = block.match(/<div class="info_sub">([\s\S]*?)<\/div>/);
+      if (quoteMatch !== null && quoteMatch.length > 1) {
+        item.commentQuote = HtmlParser.stripHtml(quoteMatch[1]);
+      } else if (hasStatus && statusMatch !== null) {
+        const statusText: string = HtmlParser.stripHtml(statusMatch[1]);
+        if (statusText.startsWith('更新了签名:') || statusText.startsWith('更新了签名：')) {
+          if (item.actionText.length === 0) {
+            item.actionText = '更新了签名';
+          }
+          item.commentQuote = statusText.substring(6).trim();
+        } else {
+          if (item.actionText.length === 0) {
+            item.actionText = '吐槽';
+          }
+          item.commentQuote = statusText;
+        }
+      } else if (infoSubMatch !== null && infoSubMatch.length > 1) {
+        item.commentQuote = HtmlParser.stripHtml(infoSubMatch[1]);
+      }
+
+      // Card titles & thumbnails (card section + div.imgs + inline header <img>)
+      const cardIdx: number = block.indexOf('<div class="card');
+      const cardEndIdx: number = cardIdx >= 0 ? block.indexOf('<div class="post_actions', cardIdx) : -1;
+      const cardSection: string = cardIdx >= 0
+        ? (cardEndIdx > cardIdx ? block.substring(cardIdx, cardEndIdx) : block.substring(cardIdx))
+        : '';
+
+      const imgsIdx: number = block.indexOf('<div class="imgs"');
+      let imgsSection: string = '';
+      if (imgsIdx >= 0) {
+        const imgsClose: number = block.indexOf('</div>', imgsIdx);
+        imgsSection = imgsClose > imgsIdx ? block.substring(imgsIdx, imgsClose) : block.substring(imgsIdx);
+      }
+
+      const imageMap: Map<string, string> = new Map<string, string>();
+      const relationImgList: string[] = [];
+      const imgSources: string[] = [headerHtml, imgsSection, cardSection];
+      for (let sIdx: number = 0; sIdx < imgSources.length; sIdx++) {
+        const srcHtml: string = imgSources[sIdx];
+        if (srcHtml.length === 0) {
+          continue;
+        }
+        const imgAnchorRegex: RegExp = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+        let iam: RegExpExecArray | null = imgAnchorRegex.exec(srcHtml);
+        while (iam !== null) {
+          const href: string = iam[1];
+          const inner: string = iam[2];
+          const imgMatch: RegExpMatchArray | null = inner.match(/<img[^>]+src="([^"]*pic\/(?:cover|crt|person|icon|user)[^"]*)"/);
+          if (imgMatch !== null && imgMatch.length > 1) {
+            const cls: ClassifiedTimelineLink | null = HtmlParser.classifyLinkHref(href);
+            if (cls !== null) {
+              const normImg: string = HtmlParser.normalizeImageUrl(imgMatch[1], webBase);
+              const key: string = HtmlParser.targetKey(cls.kind, cls.id, cls.slug);
+              if (!imageMap.has(key)) {
+                imageMap.set(key, normImg);
+              }
+              if (cls.kind === 'relation' && sIdx === 1) {
+                relationImgList.push(normImg);
+              }
+            }
+          }
+          iam = imgAnchorRegex.exec(srcHtml);
+        }
+      }
+
+      const cardTitleMap: Map<number, string> = new Map<number, string>();
+      if (cardSection.length > 0) {
+        const cardTitleRegex: RegExp = /<p class="title">\s*<a[^>]+href="[^"]*\/subject\/(\d+)[^"]*"[^>]*>([\s\S]*?)(?:<small|<\/a>)/g;
+        let ctm: RegExpExecArray | null = cardTitleRegex.exec(cardSection);
+        while (ctm !== null) {
+          const sid: number = Number.parseInt(ctm[1], 10);
+          const titleText: string = HtmlParser.stripHtml(ctm[2]);
+          if (!Number.isNaN(sid) && sid > 0 && titleText.length > 0 && !cardTitleMap.has(sid)) {
+            cardTitleMap.set(sid, titleText);
+          }
+          ctm = cardTitleRegex.exec(cardSection);
+        }
+      }
+
+      // Extract ALL structured target links strictly inside headerHtml
+      const targets: TimelineTargetItem[] = [];
+      const seenTargets: Set<string> = new Set<string>();
+      if (headerHtml.length > 0) {
+        const linkRegex: RegExp = /<a[^>]+href="([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g;
+        let lm: RegExpExecArray | null = linkRegex.exec(headerHtml);
+        while (lm !== null) {
+          const href: string = lm[1];
+          const attrs: string = lm[2];
+          const linkText: string = HtmlParser.stripHtml(lm[3]);
+          if (linkText.length === 0) {
+            lm = linkRegex.exec(headerHtml);
+            continue;
+          }
+          const cls: ClassifiedTimelineLink | null = HtmlParser.classifyLinkHref(href);
+          if (cls === null) {
+            lm = linkRegex.exec(headerHtml);
+            continue;
+          }
+          if (cls.kind === 'relation') {
+            // On global/friends timeline, skip actor link; on user profile timeline, every /user/ link is a friend target.
+            if (!isUserProfile && ((actorUserId.length > 0 && cls.slug === actorUserId) ||
+              (item.userName.length > 0 && linkText === item.userName))) {
+              lm = linkRegex.exec(headerHtml);
+              continue;
+            }
+          }
+          const key: string = HtmlParser.targetKey(cls.kind, cls.id, cls.slug);
+          if (seenTargets.has(key)) {
+            lm = linkRegex.exec(headerHtml);
+            continue;
+          }
+          seenTargets.add(key);
+
+          let title: string = linkText;
+          let subtitle: string = '';
+          if (cls.kind === 'subject') {
+            const cnAttrMatch: RegExpMatchArray | null = attrs.match(/data-subject-name-cn="([^"]+)"/);
+            if (cnAttrMatch !== null && cnAttrMatch.length > 1) {
+              title = HtmlParser.decodeEntities(cnAttrMatch[1]).trim();
+            } else {
+              const cardTitle: string | undefined = cardTitleMap.get(cls.id);
+              if (cardTitle !== undefined && cardTitle.length > 0) {
+                title = cardTitle;
+              }
+            }
+          } else if (cls.kind === 'relation') {
+            subtitle = `@${cls.slug}`;
+          }
+
+          const target: TimelineTargetItem = {
+            kind: cls.kind,
+            id: cls.id,
+            slug: cls.slug,
+            title: title,
+            subtitle: subtitle,
+            image: imageMap.get(key) ?? '',
+            topicType: cls.topicType,
+            webUrl: HtmlParser.buildTargetWebUrl(cls.kind, cls.id, cls.slug, cls.topicType, webBase)
+          };
+          targets.push(target);
+          lm = linkRegex.exec(headerHtml);
+        }
+      }
+
+      // Fallback for progress ep events where headerHtml only links /subject/ep/{epId} while card links /subject/{sid}
+      let hasSubjectTarget: boolean = false;
+      for (let tIdx: number = 0; tIdx < targets.length; tIdx++) {
+        if (targets[tIdx].kind === 'subject') {
+          hasSubjectTarget = true;
+          break;
+        }
+      }
+      if (!hasSubjectTarget && cardSection.length > 0) {
+        const subjCardMatch: RegExpMatchArray | null = cardSection.match(/\/subject\/(\d+)/);
+        if (subjCardMatch !== null && subjCardMatch.length > 1) {
+          const sid: number = Number.parseInt(subjCardMatch[1], 10);
+          if (!Number.isNaN(sid) && sid > 0) {
+            const cnMatch: RegExpMatchArray | null = block.match(/data-subject-name-cn="([^"]+)"/);
+            const cardTitle: string | undefined = cardTitleMap.get(sid);
+            const fallbackTitle: string = (cnMatch !== null && cnMatch.length > 1)
+              ? HtmlParser.decodeEntities(cnMatch[1]).trim()
+              : (cardTitle !== undefined ? cardTitle : '');
+            const key: string = HtmlParser.targetKey('subject', sid, '');
+            const cardCoverMatch: RegExpMatchArray | null = cardSection.match(/<img[^>]+src="([^"]*pic\/cover[^"]*)"/);
+            const imgUrl: string = imageMap.get(key) ??
+              (cardCoverMatch !== null && cardCoverMatch.length > 1
+                ? HtmlParser.normalizeImageUrl(cardCoverMatch[1], webBase)
+                : '');
+            const subjTarget: TimelineTargetItem = {
+              kind: 'subject',
+              id: sid,
+              slug: '',
+              title: fallbackTitle,
+              subtitle: '',
+              image: imgUrl,
+              topicType: '',
+              webUrl: `${webBase}/subject/${sid}`
+            };
+            targets.push(subjTarget);
           }
         }
       }
 
-      const coverMatch: RegExpMatchArray | null = block.match(/<img[^>]+src="([^"]*pic\/cover[^"]*)"/);
-      if (coverMatch !== null && coverMatch.length > 1) {
-        item.subjectCover = HtmlParser.normalizeImageUrl(coverMatch[1], webBase);
+      // Positional fallback for multi-target relation items where header uses username and div.imgs uses numeric UID.
+      if (relationImgList.length > 0) {
+        const relTargets: TimelineTargetItem[] = [];
+        for (let tIdx: number = 0; tIdx < targets.length; tIdx++) {
+          if (targets[tIdx].kind === 'relation') {
+            relTargets.push(targets[tIdx]);
+          }
+        }
+        if (relTargets.length === relationImgList.length) {
+          for (let rIdx: number = 0; rIdx < relTargets.length; rIdx++) {
+            if (relTargets[rIdx].image.length === 0) {
+              relTargets[rIdx].image = relationImgList[rIdx];
+            }
+          }
+        }
       }
 
-      const quoteMatch: RegExpMatchArray | null = block.match(/<div class="(?:quote|comment)">([\s\S]*?)<\/div>/);
-      if (quoteMatch !== null && quoteMatch.length > 1) {
-        item.commentQuote = HtmlParser.stripHtml(quoteMatch[1]);
+      // Cover & fallback thumbnail
+      let fallbackCover: string = '';
+      const coverMatch: RegExpMatchArray | null = block.match(/<img[^>]+src="([^"]*pic\/cover[^"]*)"/);
+      if (coverMatch !== null && coverMatch.length > 1) {
+        fallbackCover = HtmlParser.normalizeImageUrl(coverMatch[1], webBase);
+        item.subjectCover = fallbackCover;
+      }
+      let fallbackEventImage: string = fallbackCover;
+      if (fallbackEventImage.length === 0) {
+        const mediaMatch: RegExpMatchArray | null = block.match(/<img[^>]+src="([^"]*pic\/(?:crt|person|icon|user)[^"]*)"/);
+        if (mediaMatch !== null && mediaMatch.length > 1) {
+          fallbackEventImage = HtmlParser.normalizeImageUrl(mediaMatch[1], webBase);
+        }
+      }
+
+      // Assign targets array & backfill legacy single-target fields for full backward compatibility
+      if (targets.length > 0) {
+        item.targets = targets;
+      }
+
+      for (let tIdx: number = 0; tIdx < targets.length; tIdx++) {
+        const t: TimelineTargetItem = targets[tIdx];
+        if (t.kind === 'blog' && (item.blogId ?? 0) === 0) {
+          item.blogId = t.id;
+          item.blogTitle = t.title;
+        } else if (t.kind === 'catalog' && (item.catalogId ?? 0) === 0) {
+          item.catalogId = t.id;
+          item.catalogTitle = t.title;
+        } else if (t.kind === 'topic' && (item.topicId ?? 0) === 0) {
+          item.topicId = t.id;
+          item.topicType = t.topicType;
+          item.topicTitle = t.title;
+        } else if (t.kind === 'group' && (item.groupSlug ?? '').length === 0) {
+          item.groupSlug = t.slug;
+          item.groupName = t.title;
+        } else if (t.kind === 'character' && (item.characterId ?? 0) === 0) {
+          item.characterId = t.id;
+        } else if (t.kind === 'person' && (item.personId ?? 0) === 0) {
+          item.personId = t.id;
+        } else if (t.kind === 'relation' && (item.targetUserId ?? '').length === 0) {
+          item.targetUserId = t.slug;
+          item.targetUserName = t.title;
+        } else if (t.kind === 'subject' && item.subjectId === 0) {
+          item.subjectId = t.id;
+          item.subjectTitle = t.title;
+          if (item.subjectCover.length === 0 && t.image.length > 0) {
+            item.subjectCover = t.image;
+          }
+        }
+      }
+
+      if (targets.length > 0) {
+        const primary: TimelineTargetItem = targets[0];
+        if (primary.image.length > 0) {
+          item.eventImage = primary.image;
+        } else if (fallbackEventImage.length > 0) {
+          item.eventImage = fallbackEventImage;
+        }
+        item.webUrl = primary.webUrl;
+        if (primary.kind === 'subject') {
+          item.eventKind = (item.actionText.includes('添加了新') || item.actionText.includes('编辑了'))
+            ? 'wiki'
+            : 'subject';
+        } else {
+          item.eventKind = primary.kind;
+        }
+      } else if (hasStatus) {
+        item.eventKind = 'say';
+        const statusLinkMatch: RegExpMatchArray | null = block.match(/href="([^"]*\/user\/[^/"]+\/timeline\/status\/\d+)"/);
+        if (statusLinkMatch !== null && statusLinkMatch.length > 1) {
+          item.webUrl = HtmlParser.normalizeImageUrl(statusLinkMatch[1], webBase);
+        } else {
+          item.webUrl = '';
+        }
+      } else {
+        item.eventKind = '';
+        item.webUrl = '';
       }
 
       const tipMatch: RegExpMatchArray | null = block.match(/class="titleTip"[^>]*>([^<]+)<\/(?:span|a)>/);
       if (tipMatch !== null && tipMatch.length > 1) {
         item.timeText = HtmlParser.decodeEntities(tipMatch[1]).trim();
       } else {
-        const dateMatch: RegExpMatchArray | null = block.match(/<p class="date">([\s\S]*?)<\/p>/);
+        const dateMatch: RegExpMatchArray | null = block.match(/<(?:p|div) class="(?:post_actions )?date">([\s\S]*?)<\/(?:p|div)>/);
         if (dateMatch !== null && dateMatch.length > 1) {
           item.timeText = HtmlParser.stripHtml(dateMatch[1]).replace(/·.*$/, '').trim();
         }
       }
 
-      if (item.userName.length > 0 || item.actionText.length > 0) {
+      if (item.userName.length > 0 || item.actionText.length > 0 || item.commentQuote.length > 0) {
         events.push(item);
       }
       match = liRegex.exec(html);
     }
     return events;
+  }
+
+  static parseTimelinePage(
+    html: string,
+    webBase: string = ApiConstants.WEB_BASE,
+    isUserProfile: boolean = false,
+    actor?: TimelineActorHint
+  ): TimelinePageData {
+    const page: TimelinePageData = new TimelinePageData();
+    page.items = HtmlParser.parseTimelineEvents(html, webBase, isUserProfile, actor);
+    const pager: PaginationInfo = HtmlParser.parsePaginationInfo(html);
+    page.currentPage = pager.currentPage;
+    page.totalPages = pager.totalPages;
+    page.hasMore = page.items.length > 0 && pager.hasMore;
+    return page;
   }
 
   static parseSubjectComments(html: string, webBase: string = ApiConstants.WEB_BASE): SubjectCommentItem[] {
@@ -922,9 +1504,10 @@ export class HtmlParser {
     const tableHtml: string = tableEnd > tableIdx
       ? html.substring(tableIdx, tableEnd)
       : html.substring(tableIdx, Math.min(html.length, tableIdx + 30000));
+    const unlimited: boolean = maxItems <= 0;
     const trRegex: RegExp = /<tr[^>]*>([\s\S]*?)<\/tr>/g;
     let m: RegExpExecArray | null = trRegex.exec(tableHtml);
-    while (m !== null && items.length < maxItems) {
+    while (m !== null && (unlimited || items.length < maxItems)) {
       const row: string = m[1];
       const topicMatch: RegExpMatchArray | null = row.match(/<a[^>]+href="\/subject\/topic\/(\d+)"[^>]*class="l"[^>]*>([\s\S]*?)<\/a>/);
       if (topicMatch !== null && topicMatch.length > 2) {

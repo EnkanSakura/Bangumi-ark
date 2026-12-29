@@ -6,6 +6,7 @@ import { AppSettings, WebDavConfig } from '../main/ets/model/AppSettings';
 import {
   AnitabiPointItem,
   BlogDetailData,
+  CAPSULE_CATEGORY_OPTIONS,
   CatalogDetailData,
   CatalogItem,
   ChannelBlogItem,
@@ -13,15 +14,20 @@ import {
   EpisodeItem,
   GroupDetailData,
   GroupItem,
+  PaginationInfo,
   RakuenTopicItem,
   RatingBucket,
   SubjectCommentItem,
   SubjectItem,
   SubjectTopicItem,
+  TimelineActorHint,
   TimelineEventItem,
+  TimelinePageData,
+  TimelineTargetItem,
   TopicDetailData,
   TopicReplyItem,
-  YearbookSection
+  YearbookSection,
+  normalizeCapsuleCategory
 } from '../main/ets/model/BangumiModels';
 import { HtmlParser } from '../main/ets/utils/HtmlParser';
 import { HttpClient } from '../main/ets/utils/HttpClient';
@@ -570,6 +576,298 @@ export default function bangumiUnitTest() {
       expect(ImmersiveHelper.shouldSkipBackgroundRefresh(true, false, 60, 30)).assertTrue();
       expect(ImmersiveHelper.shouldSkipBackgroundRefresh(true, false, 60, 90)).assertFalse();
       expect(ImmersiveHelper.shouldSkipBackgroundRefresh(true, false, 0, 5)).assertFalse();
+    });
+
+    it('paginationReviewsAndFullBoardTopicsParseCorrectly', 0, () => {
+      const p1Html: string =
+        '<div class="page_inner"><strong class="p_cur">1</strong>' +
+        '<a href="/subject/400602/reviews/2.html" class="p">2</a>' +
+        '<a href="/subject/400602/reviews/2.html" class="p">&rsaquo;&rsaquo;</a>' +
+        '<a href="/subject/400602/reviews/30.html" class="p">&rsaquo;|</a>' +
+        '<span class="p_edge">(&nbsp;1&nbsp;/&nbsp;30&nbsp;)</span></div>';
+      const p1: PaginationInfo = HtmlParser.parsePaginationInfo(p1Html);
+      expect(p1.currentPage).assertEqual(1);
+      expect(p1.totalPages).assertEqual(30);
+      expect(p1.hasMore).assertTrue();
+
+      const pLastHtml: string =
+        '<div class="page_inner"><a href="/subject/400602/reviews/29.html" class="p">29</a>' +
+        '<strong class="p_cur">30</strong>' +
+        '<span class="p_edge">(&nbsp;30&nbsp;/&nbsp;30&nbsp;)</span></div>';
+      const pLast: PaginationInfo = HtmlParser.parsePaginationInfo(pLastHtml);
+      expect(pLast.currentPage).assertEqual(30);
+      expect(pLast.totalPages).assertEqual(30);
+      expect(pLast.hasMore).assertFalse();
+
+      const pEmpty: PaginationInfo = HtmlParser.parsePaginationInfo('<div id="tmlPager"> </div>');
+      expect(pEmpty.currentPage).assertEqual(1);
+      expect(pEmpty.totalPages).assertEqual(1);
+      expect(pEmpty.hasMore).assertFalse();
+
+      const pTmlNext: PaginationInfo = HtmlParser.parsePaginationInfo(
+        '<div id="tmlPager"><a href="/timeline?page=2&amp;ajax=1" class="p">下一页</a></div>'
+      );
+      expect(pTmlNext.hasMore).assertTrue();
+      expect(pTmlNext.totalPages >= 2).assertTrue();
+
+      // Real-structure /subject/{id}/reviews HTML without topic_list
+      const reviewsHtml: string =
+        '<div id="entry_list" class="entry-list">' +
+        '<div class="item clearit"><p class="cover"><img src="//lain.bgm.tv/pic/user/l/01.jpg" /></p>' +
+        '<h2 class="title"><a href="/blog/367387" class="l">长评一</a></h2>' +
+        '<div class="content">正文摘要一</div>' +
+        '<div class="time"><a href="/user/u1" class="l">作者甲</a> · 2026-11-27 01:38 · 4 回复</div></div>' +
+        '<div class="item clearit"><p class="cover"><img src="//lain.bgm.tv/pic/user/l/02.jpg" /></p>' +
+        '<h2 class="title"><a href="/blog/367388" class="l">长评二</a></h2>' +
+        '<div class="content">正文摘要二</div>' +
+        '<div class="time"><a href="/user/u2" class="l">作者乙</a> · 2026-11-28 12:00 · 0 回复</div></div>' +
+        '</div>' + p1Html;
+      const revBlogs: ChannelBlogItem[] = HtmlParser.parseBlogList(reviewsHtml, ApiConstants.WEB_BASE, 40);
+      expect(revBlogs.length).assertEqual(2);
+      expect(revBlogs[0].id).assertEqual('367387');
+      expect(revBlogs[0].authorName).assertEqual('作者甲');
+      expect(revBlogs[1].id).assertEqual('367388');
+      expect(revBlogs[1].replyText).assertEqual('0 回复');
+
+      // Multi-row /board HTML (>20 topics) with unlimited maxItems=0
+      let boardRows: string = '';
+      for (let i: number = 1; i <= 25; i++) {
+        boardRows += `<tr class="odd"><td class="subject"><a href="/subject/topic/${50000 + i}" class="l">讨论帖${i}</a></td>` +
+          `<td><a href="/user/u${i}">用户${i}</a></td>` +
+          `<td align="right"><small class="grey">${i} replies</small></td>` +
+          `<td align="right"><small class="grey">2026-12-01</small></td></tr>`;
+      }
+      const fullBoardHtml: string = `<table class="topic_list"><tbody>${boardRows}</tbody></table>`;
+      expect(HtmlParser.parseSubjectTopics(fullBoardHtml).length).assertEqual(20);
+      const allTopics: SubjectTopicItem[] = HtmlParser.parseSubjectTopics(fullBoardHtml, ApiConstants.WEB_BASE, 0);
+      expect(allTopics.length).assertEqual(25);
+      expect(allTopics[24].topicId).assertEqual('50025');
+      expect(allTopics[24].replyCount).assertEqual(25);
+    });
+
+    it('capsuleCategoriesAndExtendedTimelineParserWork', 0, () => {
+      // Exact 10 confirmed categories in order
+      expect(CAPSULE_CATEGORY_OPTIONS.length).assertEqual(10);
+      const expectedKeys: string[] = [
+        'all', 'say', 'subject', 'progress', 'blog', 'mono', 'relation', 'group', 'wiki', 'index'
+      ];
+      const expectedLabels: string[] = [
+        '全部', '吐槽', '收藏', '进度', '日志', '人物', '好友', '小组', '维基', '目录'
+      ];
+      for (let i: number = 0; i < expectedKeys.length; i++) {
+        expect(CAPSULE_CATEGORY_OPTIONS[i].key).assertEqual(expectedKeys[i]);
+        expect(CAPSULE_CATEGORY_OPTIONS[i].label).assertEqual(expectedLabels[i]);
+      }
+      expect(normalizeCapsuleCategory('mono')).assertEqual('mono');
+      expect(normalizeCapsuleCategory(' invalid_cat ')).assertEqual('all');
+
+      // Rich timeline HTML across categories including nested spans, double-quoted url, API footer, info_sub plain URL
+      const richHtml: string =
+        '<ul id="tml">' +
+        // 1. blog with info_sub and double-quoted avatar url
+        '<li id="tml_101" class="clearit tml_item" data-item-user="u_blog">' +
+        '<span class="avatar"><span style="background-image: url(&quot;//lain.bgm.tv/pic/user/l/blog.jpg&quot;)"></span></span>' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/u_blog" class="l">写手</a> 发表了新日志：' +
+        '<a href="https://bgm.tv/blog/385085" class="l">木头风纪委员</a>' +
+        '<div class="info_sub"><span class="tip_j">日志摘要文字</span></div>' +
+        '<div class="post_actions date"><span class="titleTip">1小时前</span> · web</div></span></li>' +
+        // 2. character with nested span & portrait image
+        '<li id="tml_102" class="clearit tml_item" data-item-user="u_crt">' +
+        '<span class="avatar"><span style="background-image: url(\'//lain.bgm.tv/pic/user/l/c.jpg\')"></span></span>' +
+        '<span class="info clearit"><a href="/character/194"><img src="//lain.bgm.tv/pic/crt/s/194.jpg" class="rr" /></a>' +
+        '<a href="https://bgm.tv/user/u_crt" class="l"><span>角色控</span></a> 收藏了角色 ' +
+        '<a href="https://bgm.tv/character/194" class="l">九鳳院紫</a>' +
+        '<div class="post_actions date"><span class="titleTip">10分钟前</span> · mobile</div></span></li>' +
+        // 3. person
+        '<li id="tml_103" class="clearit tml_item" data-item-user="u_prsn">' +
+        '<span class="info clearit"><a href="/person/23226"><img src="//lain.bgm.tv/pic/crt/s/23226_prsn.jpg" class="rr" /></a>' +
+        '<a href="https://bgm.tv/user/u_prsn" class="l">声优党</a> 收藏了人物 ' +
+        '<a href="https://bgm.tv/person/23226" class="l">長谷川哲也</a>' +
+        '<div class="post_actions date"><span class="titleTip">9分钟前</span></div></span></li>' +
+        // 4. relation (target avatar link appears BEFORE actor link!)
+        '<li id="tml_104" class="clearit tml_item" data-item-user="405991">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/evergarden666" class="l rr">' +
+        '<span class="cover"><img src="//lain.bgm.tv/pic/user/l/805845.jpg" /></span></a>' +
+        '<a href="https://bgm.tv/user/405991" class="l">野原橘子</a> 将 ' +
+        '<a href="https://bgm.tv/user/evergarden666" class="l">永恒花园</a> 加为了好友' +
+        '<div class="post_actions date"><span class="titleTip">5分钟前</span> · web</div></span></li>' +
+        // 5. group with icon image wrapper before actor
+        '<li id="tml_105" class="clearit tml_item" data-item-user="u_grp">' +
+        '<span class="info clearit"><a href="https://bgm.tv/group/dev" class="l">' +
+        '<img src="//lain.bgm.tv/pic/icon/m/4180.jpg" class="rr" /></a>' +
+        '<a href="https://bgm.tv/user/u_grp" class="l">开发者</a> 加入了 ' +
+        '<a href="https://bgm.tv/group/dev" class="l">番组开发</a> 小组' +
+        '<div class="info_sub"><span class="tip_j"></span></div>' +
+        '<div class="post_actions date"><span class="titleTip">18分钟前</span></div></span></li>' +
+        // 6. index whose info_sub contains a plain-text blog URL (must stay catalog!)
+        '<li id="tml_106" class="clearit tml_item" data-item-user="u_idx">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/u_idx" class="l">橘子</a> 创建了新目录：' +
+        '<a href="https://bgm.tv/index/107798" class="l">2003年2月</a>' +
+        '<div class="info_sub"><span class="tip_j">总目录：https://bangumi.tv/blog/384231</span></div>' +
+        '<div class="post_actions date"><span class="titleTip">5分钟前</span></div></span></li>' +
+        // 7. wiki progress with API footer link (/group/topic/366561 must be ignored!)
+        '<li id="tml_107" class="clearit tml_item" data-item-user="u_wiki">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/u_wiki" class="l">编辑君</a> 添加了新唱片 ' +
+        '<a href="https://bgm.tv/subject/742656" class="l">OST</a>' +
+        '<div class="card"><a href="https://bgm.tv/subject/742656"><img src="//lain.bgm.tv/r/200/pic/cover/l/742656.jpg" /></a></div>' +
+        '<div class="post_actions date"><span class="titleTip">10秒前</span> · <small class="grey"><a href="/group/topic/366561">API</a></small></div></span></li>' +
+        // 8. say status
+        '<li id="tml_108" class="clearit tml_item" data-item-user="u_say">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/u_say" class="l">K联</a> ' +
+        '<p class="status">今天天气不错</p>' +
+        '<div class="post_actions date"><a href="https://bgm.tv/user/u_say/timeline/status/108">回复</a> · <span class="titleTip">4分钟前</span></div></span></li>' +
+        '</ul><div id="tmlPager"><a href="/timeline?page=2" class="p">下一页</a></div>';
+
+      const page: TimelinePageData = HtmlParser.parseTimelinePage(richHtml);
+      expect(page.items.length).assertEqual(8);
+      expect(page.hasMore).assertTrue();
+
+      expect(page.items[0].eventKind).assertEqual('blog');
+      expect(page.items[0].userAvatar).assertEqual('https://lain.bgm.tv/pic/user/l/blog.jpg');
+      expect(page.items[0].blogId).assertEqual(385085);
+      expect(page.items[0].blogTitle).assertEqual('木头风纪委员');
+      expect(page.items[0].commentQuote).assertEqual('日志摘要文字');
+      expect(page.items[0].webUrl).assertEqual('https://bgm.tv/blog/385085');
+
+      expect(page.items[1].eventKind).assertEqual('character');
+      expect(page.items[1].characterId).assertEqual(194);
+      expect(page.items[1].userName).assertEqual('角色控');
+      expect(page.items[1].eventImage).assertEqual('https://lain.bgm.tv/pic/crt/s/194.jpg');
+
+      expect(page.items[2].eventKind).assertEqual('person');
+      expect(page.items[2].personId).assertEqual(23226);
+      expect(page.items[2].eventImage).assertEqual('https://lain.bgm.tv/pic/crt/s/23226_prsn.jpg');
+
+      expect(page.items[3].eventKind).assertEqual('relation');
+      expect(page.items[3].userName).assertEqual('野原橘子');
+      expect(page.items[3].targetUserId).assertEqual('evergarden666');
+      expect(page.items[3].targetUserName).assertEqual('永恒花园');
+      expect(page.items[3].eventImage).assertEqual('https://lain.bgm.tv/pic/user/l/805845.jpg');
+
+      expect(page.items[4].eventKind).assertEqual('group');
+      expect(page.items[4].groupSlug).assertEqual('dev');
+      expect(page.items[4].groupName).assertEqual('番组开发');
+      expect(page.items[4].eventImage).assertEqual('https://lain.bgm.tv/pic/icon/m/4180.jpg');
+
+      expect(page.items[5].eventKind).assertEqual('catalog');
+      expect(page.items[5].catalogId).assertEqual(107798);
+      expect(page.items[5].catalogTitle).assertEqual('2003年2月');
+      expect(page.items[5].blogId === undefined).assertTrue();
+
+      expect(page.items[6].eventKind).assertEqual('wiki');
+      expect(page.items[6].subjectId).assertEqual(742656);
+      expect(page.items[6].topicId === undefined).assertTrue();
+      expect(page.items[6].subjectCover).assertEqual('https://lain.bgm.tv/r/200/pic/cover/l/742656.jpg');
+
+      expect(page.items[7].eventKind).assertEqual('say');
+      expect(page.items[7].actionText).assertEqual('吐槽');
+      expect(page.items[7].commentQuote).assertEqual('今天天气不错');
+    });
+
+    it('selfTimelineGuestGuardsAndMultiTargetParsingWork', 0, () => {
+      // Guest fallback detection (expired/invalid Cookie returns HTTP 200 global timeline)
+      const guestHtml: string =
+        '<div class="idBadgerNeue"><div class="guest"><a href="https://bgm.tv/login" class="guest login">登录</a></div></div>' +
+        '<h1>所有人的时间胶囊 / 时空管理局</h1>';
+      expect(HtmlParser.isGuestTimelineHtml(guestHtml)).assertTrue();
+      expect(HtmlParser.isGuestTimelineHtml('<h1>所有人的时间胶囊</h1>')).assertTrue();
+      expect(HtmlParser.isGuestTimelineHtml('<div id="timeline"><ul></ul></div>')).assertFalse();
+
+      // User not found detection (HTTP 200 notice page) vs valid empty ajax=1 fragment
+      const notFoundHtml: string =
+        '<html><body><div id="colunmNotice"><div class="message"><p class="text">数据库中没有查询到该用户的信息</p></div></div></body></html>';
+      expect(HtmlParser.isUserNotFoundHtml(notFoundHtml)).assertTrue();
+      expect(HtmlParser.isUserNotFoundHtml('<html><body><div id="header"></div></body></html>')).assertTrue();
+      expect(HtmlParser.isUserNotFoundHtml('<template id="likes_reaction_grid_item"></template>')).assertFalse();
+
+      // Self profile timeline: info_full omits actor avatar/link; relation must NOT swap target friend into actor
+      const selfActor: TimelineActorHint = {
+        id: 'sai',
+        name: 'Sai',
+        avatar: '//lain.bgm.tv/pic/user/l/sai.jpg'
+      };
+      const selfHtml: string =
+        '<div id="timeline"><h4 class="Header">2026-10-31</h4><ul>' +
+        '<li id="tml_201" class="clearit tml_item" data-item-user="">' +
+        '<span class="info_full clearit"><a href="https://bgm.tv/user/py" class="l rr">' +
+        '<span class="cover"><img src="//lain.bgm.tv/pic/user/l/577192.jpg" /></span></a>' +
+        '将 <a href="https://bgm.tv/user/py" class="l">束雨出云</a> 加为了好友' +
+        '<div class="post_actions date"><span class="titleTip">1年2月前</span> · mobile</div></span></li>' +
+        '<li id="tml_202" class="clearit tml_item" data-item-user="">' +
+        '<span class="info_full clearit"><a href="/character/194"><img src="//lain.bgm.tv/pic/crt/s/194.jpg" class="rr" /></a>' +
+        '收藏了角色 <a href="https://bgm.tv/character/194" class="l">九鳳院紫</a>' +
+        '<div class="post_actions date"><span class="titleTip">2天前</span></div></span></li>' +
+        '</ul><div id="tmlPager"><div class="page_inner"><a href="/user/sai/timeline?page=2" class="p">下一页 &rsaquo;&rsaquo;</a></div></div></div>';
+      const selfPage: TimelinePageData = HtmlParser.parseTimelinePage(selfHtml, ApiConstants.WEB_BASE, true, selfActor);
+      expect(selfPage.items.length).assertEqual(2);
+      expect(selfPage.hasMore).assertTrue();
+      expect(selfPage.items[0].userName).assertEqual('Sai');
+      expect(selfPage.items[0].userAvatar).assertEqual('https://lain.bgm.tv/pic/user/l/sai.jpg');
+      expect(selfPage.items[0].eventKind).assertEqual('relation');
+      expect(selfPage.items[0].targetUserId).assertEqual('py');
+      expect(selfPage.items[0].targetUserName).assertEqual('束雨出云');
+      expect(selfPage.items[1].userName).assertEqual('Sai');
+      expect(selfPage.items[1].eventKind).assertEqual('character');
+      expect(selfPage.items[1].targets !== undefined).assertTrue();
+      if (selfPage.items[1].targets !== undefined) {
+        expect(selfPage.items[1].targets.length).assertEqual(1);
+        expect(selfPage.items[1].targets[0].title).assertEqual('九鳳院紫');
+        expect(selfPage.items[1].targets[0].image).assertEqual('https://lain.bgm.tv/pic/crt/s/194.jpg');
+      }
+
+      // Multi-target mono (3 characters + div.imgs) + multi-target group (2 groups + div.imgs) + multi-target relation (username vs UID) + API footer ignored
+      const multiHtml: string =
+        '<ul>' +
+        '<li id="tml_301" class="clearit tml_item" data-item-user="884212">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/884212" class="l">zouken</a> 收藏了 ' +
+        '<a href="https://bgm.tv/character/176240" class="l">雾宁·侦探</a>、' +
+        '<a href="https://bgm.tv/character/227816" class="l">紺野沙知子</a>、' +
+        '<a href="https://bgm.tv/character/227959" class="l">汀思黎·优等生</a> 3个人物 ' +
+        '<div class="imgs">' +
+        '<a href="https://bgm.tv/character/176240" class="grid"><img src="//lain.bgm.tv/pic/crt/g/176240.jpg" /></a>' +
+        '<a href="https://bgm.tv/character/227816" class="grid"><img src="//lain.bgm.tv/pic/crt/g/227816.jpg" /></a>' +
+        '<a href="https://bgm.tv/character/227959" class="grid"><img src="//lain.bgm.tv/pic/crt/g/227959.jpg" /></a>' +
+        '</div><div class="post_actions date"><span class="titleTip">1分前</span> · <small class="grey"><a href="/group/topic/366561">API</a></small></div></span></li>' +
+        '<li id="tml_302" class="clearit tml_item" data-item-user="892144">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/892144" class="l">安和氿</a> 加入了 ' +
+        '<a href="https://bgm.tv/group/boring" class="l">靠谱人生茶话会</a>、' +
+        '<a href="https://bgm.tv/group/fillgrids" class="l">补旧番</a> 2 个小组' +
+        '<div class="imgs">' +
+        '<a href="https://bgm.tv/group/boring"><img src="//lain.bgm.tv/pic/icon/m/364.jpg" /></a>' +
+        '<a href="https://bgm.tv/group/fillgrids"><img src="//lain.bgm.tv/pic/icon/m/651.jpg" /></a>' +
+        '</div><div class="post_actions date"><span class="titleTip">2分前</span></div></span></li>' +
+        '<li id="tml_303" class="clearit tml_item" data-item-user="a_user">' +
+        '<span class="info clearit"><a href="https://bgm.tv/user/a_user" class="l">用户甲</a> 将 ' +
+        '<a href="https://bgm.tv/user/flyfly" class="l">一只小灰机</a>、' +
+        '<a href="https://bgm.tv/user/646645" class="l">Fasir</a> 2位成员加为了好友' +
+        '<div class="imgs">' +
+        '<a href="https://bgm.tv/user/1031952"><img src="//lain.bgm.tv/pic/user/l/1031952.jpg" /></a>' +
+        '<a href="https://bgm.tv/user/646645"><img src="//lain.bgm.tv/pic/user/l/646645.jpg" /></a>' +
+        '</div><div class="post_actions date"><span class="titleTip">3分前</span></div></span></li>' +
+        '</ul>';
+      const multiItems: TimelineEventItem[] = HtmlParser.parseTimelineEvents(multiHtml);
+      expect(multiItems.length).assertEqual(3);
+      expect(multiItems[0].topicId === undefined).assertTrue();
+      const monoTargets: TimelineTargetItem[] = multiItems[0].targets ?? [];
+      expect(monoTargets.length).assertEqual(3);
+      expect(monoTargets[0].title).assertEqual('雾宁·侦探');
+      expect(monoTargets[0].image).assertEqual('https://lain.bgm.tv/pic/crt/g/176240.jpg');
+      expect(monoTargets[2].id).assertEqual(227959);
+      expect(monoTargets[2].image).assertEqual('https://lain.bgm.tv/pic/crt/g/227959.jpg');
+
+      const grpTargets: TimelineTargetItem[] = multiItems[1].targets ?? [];
+      expect(grpTargets.length).assertEqual(2);
+      expect(grpTargets[0].slug).assertEqual('boring');
+      expect(grpTargets[0].title).assertEqual('靠谱人生茶话会');
+      expect(grpTargets[1].slug).assertEqual('fillgrids');
+      expect(grpTargets[1].image).assertEqual('https://lain.bgm.tv/pic/icon/m/651.jpg');
+
+      const relTargets: TimelineTargetItem[] = multiItems[2].targets ?? [];
+      expect(relTargets.length).assertEqual(2);
+      expect(relTargets[0].slug).assertEqual('flyfly');
+      expect(relTargets[0].image).assertEqual('https://lain.bgm.tv/pic/user/l/1031952.jpg');
+      expect(relTargets[1].slug).assertEqual('646645');
+      expect(relTargets[1].image).assertEqual('https://lain.bgm.tv/pic/user/l/646645.jpg');
     });
   });
 }

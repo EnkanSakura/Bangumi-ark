@@ -52,7 +52,7 @@ struct FadeExpandToggle {
   build() {
     Row() {
       Stack({ alignContent: Alignment.Center }) {
-        SymbolGlyph($r('sys.symbol.triangleshape_fill'))
+        SymbolGlyph($r('sys.symbol.chevron_down'))
           .fontSize(12)
           .fontColor([$r('app.color.text_tertiary')])
           .rotate({ angle: this.expanded ? 0 : 180 })
@@ -204,7 +204,6 @@ struct RightSwipeHintWrap {
 @ComponentV2
 struct SubjectDetailPage {
   private navPathStack: NavPathStack = new NavPathStack();
-  private sheetNavStack: NavPathStack = new NavPathStack();
   private scroller: Scroller = new Scroller();
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   private vm: SubjectDetailViewModel = new SubjectDetailViewModel();
@@ -377,10 +376,13 @@ struct SubjectDetailPage {
   }
 
   private openSectionDetailSheet(sheetKey: string): void {
-    this.sheetNavStack.clear(false);
     this.activeDetailSheetKey = sheetKey;
     if (sheetKey === 'comments') {
       this.commentFilterKey = 'all';
+    } else if (sheetKey === 'blogs') {
+      this.vm.openReviewsSheet(false);
+    } else if (sheetKey === 'topics') {
+      this.vm.openTopicsSheet(false);
     }
     if (this.showSectionDetailSheet) {
       return;
@@ -388,11 +390,14 @@ struct SubjectDetailPage {
     this.showSectionDetailSheet = true;
   }
 
-  private openDirectBlogSheet(blog: ChannelBlogItem): void {
+  private openDirectBlogSheet(blog: ChannelBlogItem, fromSectionSheet: boolean = false): void {
     if (blog.id.length === 0) {
       return;
     }
     if (this.session.settings.subjectPostOpenMode === 'page') {
+      if (fromSectionSheet) {
+        this.showSectionDetailSheet = false;
+      }
       const param: BlogDetailRouteParam = {
         blogId: blog.id,
         titleHint: blog.title,
@@ -409,11 +414,14 @@ struct SubjectDetailPage {
     this.showReaderSheet = true;
   }
 
-  private openDirectTopicSheet(topic: SubjectTopicItem): void {
+  private openDirectTopicSheet(topic: SubjectTopicItem, fromSectionSheet: boolean = false): void {
     if (topic.topicId.length === 0) {
       return;
     }
     if (this.session.settings.subjectPostOpenMode === 'page') {
+      if (fromSectionSheet) {
+        this.showSectionDetailSheet = false;
+      }
       const param: TopicDetailRouteParam = {
         topicId: topic.topicId,
         topicType: 'subject',
@@ -557,13 +565,13 @@ struct SubjectDetailPage {
       return '条目完整信息';
     }
     if (this.activeDetailSheetKey === 'blogs') {
-      return `全部日志 (${this.vm.blogs.length})`;
+      return '日志';
     }
     if (this.activeDetailSheetKey === 'topics') {
-      return `全部帖子 (${this.vm.topics.length})`;
+      return '帖子';
     }
     if (this.activeDetailSheetKey === 'comments') {
-      return `全部吐槽 (${this.filteredComments().length})`;
+      return '吐槽';
     }
     return '详情';
   }
@@ -884,71 +892,57 @@ struct SubjectDetailPage {
   }
 
   @Builder
-  private buildSheetDestTitle(titleText: string) {
-    Row() {
-      Text(titleText)
-        .fontSize(17)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
+  private buildSheetInlineStatus(message: string) {
+    Row({ space: DesignTokens.SPACE_SM }) {
+      LoadingProgress()
+        .width(16)
+        .height(16)
+        .color(this.session.accentColor())
+      Text(message)
+        .fontSize(12)
+        .fontColor($r('app.color.text_tertiary'))
     }
     .width('100%')
-    .height('100%')
-    .padding({ right: 60 })
+    .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
+    .padding({
+      left: DesignTokens.SPACE_XL,
+      right: DesignTokens.SPACE_XL,
+      top: DesignTokens.SPACE_MD,
+      bottom: DesignTokens.SPACE_MD
+    })
   }
 
   @Builder
-  private buildSheetNavDestination(name: string, param: Object) {
-    if (name === 'sheetBlogDetail') {
-      NavDestination() {
-        Column() {
-          SubjectBlogSheetContent({
-            blogId: (param as ChannelBlogItem).id,
-            titleHint: (param as ChannelBlogItem).title,
-            authorHint: (param as ChannelBlogItem).authorName
-          })
-        }
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.bg_surface'))
-        .border({
-          width: { left: this.session.settings.materialStyle === 'off' ? 1 : 0.5 },
-          color: $r('app.color.border_subtle')
+  private buildSheetRetryBanner(message: string, retryKind: string) {
+    Row({ space: DesignTokens.SPACE_SM }) {
+      Text(message)
+        .fontSize(12)
+        .fontColor($r('app.color.text_tertiary'))
+        .layoutWeight(1)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text('重试')
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.session.accentStrongColor())
+        .onClick(() => {
+          if (retryKind === 'reviews_more') {
+            this.vm.retryReviews();
+          } else if (retryKind === 'topics') {
+            this.vm.openTopicsSheet(true);
+          } else {
+            this.vm.openReviewsSheet(true);
+          }
         })
-      }
-      .title(this.buildSheetDestTitle((param as ChannelBlogItem).title.length > 0 ? (param as ChannelBlogItem).title : '日志详情'))
-      .backgroundColor($r('app.color.bg_surface'))
-      .systemTransition(this.session.settings.reduceMotion
-        ? NavigationSystemTransitionType.NONE
-        : NavigationSystemTransitionType.SLIDE_RIGHT)
-    } else if (name === 'sheetTopicDetail') {
-      NavDestination() {
-        Column() {
-          SubjectTopicSheetContent({
-            topicId: (param as SubjectTopicItem).topicId,
-            topicType: 'subject',
-            titleHint: (param as SubjectTopicItem).title,
-            sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
-            webUrl: (param as SubjectTopicItem).webUrl
-          })
-        }
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.bg_surface'))
-        .border({
-          width: { left: this.session.settings.materialStyle === 'off' ? 1 : 0.5 },
-          color: $r('app.color.border_subtle')
-        })
-      }
-      .title(this.buildSheetDestTitle((param as SubjectTopicItem).title.length > 0 ? (param as SubjectTopicItem).title : '帖子详情'))
-      .backgroundColor($r('app.color.bg_surface'))
-      .systemTransition(this.session.settings.reduceMotion
-        ? NavigationSystemTransitionType.NONE
-        : NavigationSystemTransitionType.SLIDE_RIGHT)
     }
+    .width('100%')
+    .padding({
+      left: DesignTokens.SPACE_XL,
+      right: DesignTokens.SPACE_XL,
+      top: DesignTokens.SPACE_MD,
+      bottom: DesignTokens.SPACE_MD
+    })
   }
 
   @Builder
@@ -977,13 +971,40 @@ struct SubjectDetailPage {
   @Builder
   private buildSectionDetailSheet() {
     if (this.activeDetailSheetKey === 'blogs') {
-      Navigation(this.sheetNavStack) {
-        List({ space: 0 }) {
-          ForEach(this.vm.blogs, (blog: ChannelBlogItem, idx: number) => {
+      List({ space: 0 }) {
+        if (this.vm.isLoadingReviews && this.vm.allReviews.length === 0) {
+          ListItem() {
+            BgmSectionLoading({ message: '加载完整日志…', minHeight: 160 })
+          }
+        } else if (this.vm.allReviews.length === 0) {
+          ListItem() {
+            if (this.vm.reviewsError.length > 0) {
+              this.buildSheetRetryBanner(this.vm.reviewsError, 'reviews')
+            } else {
+              Text('暂无日志')
+                .fontSize(13)
+                .fontColor($r('app.color.text_tertiary'))
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: 48, bottom: 48 })
+            }
+          }
+        } else {
+          if (this.vm.isLoadingReviews) {
+            ListItem() {
+              this.buildSheetInlineStatus('正在同步完整日志…')
+            }
+          } else if (this.vm.reviewsError.length > 0 && this.vm.reviewsPage <= 0) {
+            ListItem() {
+              this.buildSheetRetryBanner(this.vm.reviewsError, 'reviews')
+            }
+          }
+
+          ForEach(this.vm.allReviews, (blog: ChannelBlogItem, idx: number) => {
             ListItem() {
               Column() {
                 this.buildBlogRow(blog, 4, true)
-                if (idx < this.vm.blogs.length - 1) {
+                if (idx < this.vm.allReviews.length - 1) {
                   Divider()
                     .strokeWidth(0.5)
                     .color($r('app.color.border_subtle'))
@@ -992,33 +1013,92 @@ struct SubjectDetailPage {
               }
               .width('100%')
             }
-          }, (blog: ChannelBlogItem) => `sbs_${blog.id}`)
+          }, (blog: ChannelBlogItem, idx: number) => blog.id.length > 0 ? `sbs_${blog.id}` : `sbs_idx_${idx}`)
+
+          if (this.vm.isLoadingMoreReviews) {
+            ListItem() {
+              this.buildSheetInlineStatus('正在加载更多日志…')
+            }
+          } else if (this.vm.reviewsError.length > 0 && this.vm.reviewsPage > 0) {
+            ListItem() {
+              this.buildSheetRetryBanner(this.vm.reviewsError, 'reviews_more')
+            }
+          } else if (this.vm.reviewsHasMore) {
+            ListItem() {
+              Text('上拉或点击加载更多日志')
+                .fontSize(12)
+                .fontColor($r('app.color.text_tertiary'))
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: DesignTokens.SPACE_MD, bottom: DesignTokens.SPACE_MD })
+                .onClick(() => {
+                  this.vm.loadMoreReviews();
+                })
+            }
+          } else if (!this.vm.isLoadingReviews && this.vm.reviewsPage > 0) {
+            ListItem() {
+              Text(`已显示全部 ${this.vm.allReviews.length} 篇日志`)
+                .fontSize(11)
+                .fontColor($r('app.color.text_tertiary'))
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: DesignTokens.SPACE_MD, bottom: DesignTokens.SPACE_MD })
+            }
+          }
         }
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.bg_canvas'))
-        .cachedCount(6, true)
-        .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring)
       }
       .width('100%')
       .height('100%')
-      .mode(NavigationMode.Stack)
-      .titleMode(NavigationTitleMode.Mini)
-      .hideBackButton(true)
-      .title(this.detailSheetTitle())
-      .navDestination(this.buildSheetNavDestination)
-      .backgroundColor($r('app.color.bg_canvas'))
-      .clip(true)
+      .cachedCount(6, true)
+      .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+      .onReachEnd(() => {
+        if (
+          this.vm.allReviews.length > 0 &&
+          this.vm.reviewsHasMore &&
+          !this.vm.isLoadingReviews &&
+          !this.vm.isLoadingMoreReviews &&
+          this.vm.reviewsError.length === 0
+        ) {
+          this.vm.loadMoreReviews();
+        }
+      })
     } else if (this.activeDetailSheetKey === 'topics') {
-      Navigation(this.sheetNavStack) {
-        List({ space: 0 }) {
-          ForEach(this.vm.topics, (topic: SubjectTopicItem, idx: number) => {
+      List({ space: 0 }) {
+        if (this.vm.isLoadingTopics && this.vm.allTopics.length === 0) {
+          ListItem() {
+            BgmSectionLoading({ message: '加载完整帖子…', minHeight: 160 })
+          }
+        } else if (this.vm.allTopics.length === 0) {
+          ListItem() {
+            if (this.vm.topicsError.length > 0) {
+              this.buildSheetRetryBanner(this.vm.topicsError, 'topics')
+            } else {
+              Text('暂无讨论帖子')
+                .fontSize(13)
+                .fontColor($r('app.color.text_tertiary'))
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: 48, bottom: 48 })
+            }
+          }
+        } else {
+          if (this.vm.isLoadingTopics) {
+            ListItem() {
+              this.buildSheetInlineStatus('正在同步完整帖子…')
+            }
+          } else if (this.vm.topicsError.length > 0) {
+            ListItem() {
+              this.buildSheetRetryBanner(this.vm.topicsError, 'topics')
+            }
+          }
+
+          ForEach(this.vm.allTopics, (topic: SubjectTopicItem, idx: number) => {
             ListItem() {
               Column() {
                 this.buildTopicRow(topic, true)
-                if (idx < this.vm.topics.length - 1) {
+                if (idx < this.vm.allTopics.length - 1) {
                   Divider()
                     .strokeWidth(0.5)
                     .color($r('app.color.border_subtle'))
@@ -1027,25 +1107,26 @@ struct SubjectDetailPage {
               }
               .width('100%')
             }
-          }, (topic: SubjectTopicItem) => `sts_${topic.topicId}`)
+          }, (topic: SubjectTopicItem, idx: number) => topic.topicId.length > 0 ? `sts_${topic.topicId}` : `sts_idx_${idx}`)
+
+          if (!this.vm.isLoadingTopics && this.vm.topicsError.length === 0) {
+            ListItem() {
+              Text(`共 ${this.vm.allTopics.length} 个讨论`)
+                .fontSize(11)
+                .fontColor($r('app.color.text_tertiary'))
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: DesignTokens.SPACE_MD, bottom: DesignTokens.SPACE_MD })
+            }
+          }
         }
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.bg_canvas'))
-        .cachedCount(6, true)
-        .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring)
       }
       .width('100%')
       .height('100%')
-      .mode(NavigationMode.Stack)
-      .titleMode(NavigationTitleMode.Mini)
-      .hideBackButton(true)
-      .title(this.detailSheetTitle())
-      .navDestination(this.buildSheetNavDestination)
-      .backgroundColor($r('app.color.bg_canvas'))
-      .clip(true)
+      .cachedCount(6, true)
+      .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
     } else if (this.activeDetailSheetKey === 'summary') {
       List({ space: 0 }) {
         if (this.vm.subject.infobox.length === 0) {
@@ -1854,7 +1935,7 @@ struct SubjectDetailPage {
 
   // ==================== 11. 日志（底部渐隐 + 右侧渐隐三角左滑，点击半模态直达全文） ====================
   @Builder
-  private buildBlogRow(blog: ChannelBlogItem, maxSummaryLines: number = 2, insideSheetNav: boolean = false) {
+  private buildBlogRow(blog: ChannelBlogItem, maxSummaryLines: number = 2, insideSheet: boolean = false) {
     Row({ space: DesignTokens.SPACE_MD }) {
       if (blog.coverUrl.length > 0) {
         BgmNetworkImage({
@@ -1913,18 +1994,14 @@ struct SubjectDetailPage {
     }
     .width('100%')
     .padding({
-      left: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
-      right: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
+      left: insideSheet ? DesignTokens.SPACE_XL : this.pageMargin(),
+      right: insideSheet ? DesignTokens.SPACE_XL : this.pageMargin(),
       top: DesignTokens.SPACE_MD_SM,
       bottom: DesignTokens.SPACE_MD_SM
     })
     .alignItems(VerticalAlign.Top)
     .onClick(() => {
-      if (insideSheetNav) {
-        this.sheetNavStack.pushPathByName('sheetBlogDetail', blog);
-      } else {
-        this.openDirectBlogSheet(blog);
-      }
+      this.openDirectBlogSheet(blog, insideSheet);
     })
   }
 
@@ -1988,7 +2065,7 @@ struct SubjectDetailPage {
 
   // ==================== 12. 帖子（底部渐隐 + 右侧渐隐三角左滑，点击半模态直达全文） ====================
   @Builder
-  private buildTopicRow(topic: SubjectTopicItem, insideSheetNav: boolean = false) {
+  private buildTopicRow(topic: SubjectTopicItem, insideSheet: boolean = false) {
     Row({ space: DesignTokens.SPACE_MD_SM }) {
       Column({ space: DesignTokens.SPACE_XS }) {
         Text(topic.title)
@@ -2032,17 +2109,13 @@ struct SubjectDetailPage {
     }
     .width('100%')
     .padding({
-      left: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
-      right: insideSheetNav ? DesignTokens.SPACE_XL : this.pageMargin(),
+      left: insideSheet ? DesignTokens.SPACE_XL : this.pageMargin(),
+      right: insideSheet ? DesignTokens.SPACE_XL : this.pageMargin(),
       top: DesignTokens.SPACE_MD_SM,
       bottom: DesignTokens.SPACE_MD_SM
     })
     .onClick(() => {
-      if (insideSheetNav) {
-        this.sheetNavStack.pushPathByName('sheetTopicDetail', topic);
-      } else {
-        this.openDirectTopicSheet(topic);
-      }
+      this.openDirectTopicSheet(topic, insideSheet);
     })
   }
 
@@ -2439,28 +2512,24 @@ struct SubjectDetailPage {
         .width('100%')
         .height('100%')
         .backgroundColor($r('app.color.bg_canvas'))
-        .bindSheet($$this.showSectionDetailSheet, this.buildSectionDetailSheet(), {
-          detents: this.session.sheetDetentOrder(),
-          dragBar: true,
-          showClose: true,
-          title: (this.activeDetailSheetKey === 'blogs' || this.activeDetailSheetKey === 'topics')
-            ? undefined
-            : { title: this.detailSheetTitle() },
-          systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
-          onWillDismiss: (action: DismissSheetAction) => {
-            if (action.reason === DismissReason.PRESS_BACK && this.sheetNavStack.size() > 0) {
-              this.sheetNavStack.pop();
-              return;
-            }
-            action.dismiss();
-          },
-          onDisappear: () => {
-            this.sheetNavStack.clear(false);
-            this.showSectionDetailSheet = false;
-          }
-        })
 
-        // Separate anchor nodes so ArkUI never overwrites earlier bindSheet modifiers on one node.
+        // Separate 0x0 sibling anchor nodes so each bindSheet stays independent and declarative.
+        Column()
+          .width(0)
+          .height(0)
+          .hitTestBehavior(HitTestMode.None)
+          .bindSheet($$this.showSectionDetailSheet, this.buildSectionDetailSheet(), {
+            detents: this.session.sheetDetentOrder(),
+            dragBar: true,
+            showClose: true,
+            showInSubWindow: false,
+            title: { title: this.detailSheetTitle() },
+            systemMaterial: ImmersiveHelper.buildSheetMaterial(this.session.settings.materialStyle),
+            onDisappear: () => {
+              this.showSectionDetailSheet = false;
+            }
+          })
+
         Column()
           .width(0)
           .height(0)
@@ -2497,6 +2566,7 @@ struct SubjectDetailPage {
             detents: this.session.sheetDetentOrder(),
             dragBar: true,
             showClose: true,
+            showInSubWindow: false,
             title: {
               title: this.readerKind === 'blog' ? '日志详情' : '帖子详情'
             },

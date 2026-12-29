@@ -15,7 +15,7 @@ struct WebLoginPage {
   private webController: webview.WebviewController = new webview.WebviewController();
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   @Local currentUrl: string = '';
-  @Local statusMessage: string = '登录后点击上方「同步 Cookie」，即可拉取频道页真实「好友最近关注」动态';
+  @Local statusMessage: string = '登录后点击上方「同步 Cookie」，即可拉取频道页好友关注与时间胶囊好友动态';
   @Local isLoading: boolean = true;
 
   private loginUrl(): string {
@@ -40,7 +40,7 @@ struct WebLoginPage {
         return;
       }
       await this.session.saveWebCookie(rawCookie);
-      this.statusMessage = 'Cookie 已安全同步至本地 Preferences，返回频道页刷新即可查看好友动态';
+      this.statusMessage = 'Cookie 已安全同步至本地 Preferences，返回频道页或时间胶囊刷新即可查看好友动态';
       this.showToast('网页 Cookie 同步成功');
     } catch (e) {
       this.statusMessage = '读取 Cookie 失败，请稍后重试';
@@ -130,7 +130,7 @@ struct WebLoginPage {
       content: {
         title: {
           mainTitle: '网页登录同步 Cookie',
-          subTitle: this.session.hasWebCookie ? '当前已同步 Cookie' : '用于频道页好友关注'
+          subTitle: this.session.hasWebCookie ? '当前已同步 Cookie' : '用于频道页好友关注与时间胶囊好友动态'
         }
       }
     })

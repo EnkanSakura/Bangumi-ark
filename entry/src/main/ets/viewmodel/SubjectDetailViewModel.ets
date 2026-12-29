@@ -13,8 +13,10 @@ import {
   SubjectBoardData,
   SubjectCommentItem,
   SubjectItem,
+  SubjectReviewsPageData,
   SubjectTagItem,
   SubjectTopicItem,
+  SubjectTopicsFullData,
   UserCollectionItem
 } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
@@ -50,6 +52,16 @@ export class SubjectDetailViewModel {
   @Trace relations: RelatedSubjectItem[] = [];
   @Trace blogs: ChannelBlogItem[] = [];
   @Trace topics: SubjectTopicItem[] = [];
+  @Trace allReviews: ChannelBlogItem[] = [];
+  @Trace reviewsPage: number = 0;
+  @Trace reviewsTotalPages: number = 0;
+  @Trace reviewsHasMore: boolean = false;
+  @Trace isLoadingReviews: boolean = false;
+  @Trace isLoadingMoreReviews: boolean = false;
+  @Trace reviewsError: string = '';
+  @Trace allTopics: SubjectTopicItem[] = [];
+  @Trace isLoadingTopics: boolean = false;
+  @Trace topicsError: string = '';
   @Trace comments: SubjectCommentItem[] = [];
   @Trace anitabi: AnitabiSubjectData = new AnitabiSubjectData();
   @Trace anitabiLoaded: boolean = false;
@@ -62,6 +74,11 @@ export class SubjectDetailViewModel {
 
   private subjectId: number = 0;
   private loadSeq: number = 0;
+  private reviewsSeq: number = 0;
+  private topicsSeq: number = 0;
+  private hasReviewsFullCache: boolean = false;
+  private hasTopicsFullCache: boolean = false;
+  private lastReviewsFailWasLoadMore: boolean = false;
 
   @Computed
   get ratingStdDev(): number {
@@ -233,6 +250,102 @@ export class SubjectDetailViewModel {
     return d;
   }
 
+  private static hydrateBlogItem(raw: ChannelBlogItem): ChannelBlogItem {
+    const item: ChannelBlogItem = new ChannelBlogItem();
+    item.id = raw.id ?? '';
+    item.title = raw.title ?? '';
+    item.coverUrl = raw.coverUrl ?? '';
+    item.authorName = raw.authorName ?? '';
+    item.subjectId = raw.subjectId ?? 0;
+    item.subjectTitle = raw.subjectTitle ?? '';
+    item.timeText = raw.timeText ?? '';
+    item.replyText = raw.replyText ?? '';
+    item.summary = raw.summary ?? '';
+    item.webUrl = raw.webUrl ?? '';
+    return item;
+  }
+
+  private static hydrateTopicItem(raw: SubjectTopicItem): SubjectTopicItem {
+    const item: SubjectTopicItem = new SubjectTopicItem();
+    item.topicId = raw.topicId ?? '';
+    item.title = raw.title ?? '';
+    item.authorName = raw.authorName ?? '';
+    item.replyCount = raw.replyCount ?? 0;
+    item.timeText = raw.timeText ?? '';
+    item.webUrl = raw.webUrl ?? '';
+    return item;
+  }
+
+  private static dedupBlogs(items: ChannelBlogItem[]): ChannelBlogItem[] {
+    const seen: Set<string> = new Set<string>();
+    const out: ChannelBlogItem[] = [];
+    for (let i: number = 0; i < items.length; i++) {
+      const b: ChannelBlogItem = items[i];
+      if (b.id.length > 0) {
+        if (seen.has(b.id)) {
+          continue;
+        }
+        seen.add(b.id);
+      }
+      out.push(b);
+    }
+    return out;
+  }
+
+  private static dedupTopics(items: SubjectTopicItem[]): SubjectTopicItem[] {
+    const seen: Set<string> = new Set<string>();
+    const out: SubjectTopicItem[] = [];
+    for (let i: number = 0; i < items.length; i++) {
+      const t: SubjectTopicItem = items[i];
+      if (t.topicId.length > 0) {
+        if (seen.has(t.topicId)) {
+          continue;
+        }
+        seen.add(t.topicId);
+      }
+      out.push(t);
+    }
+    return out;
+  }
+
+  private static hydrateReviewsPage(raw: SubjectReviewsPageData): SubjectReviewsPageData {
+    const out: SubjectReviewsPageData = new SubjectReviewsPageData();
+    const seen: Set<string> = new Set<string>();
+    const items: ChannelBlogItem[] = [];
+    if (Array.isArray(raw.items)) {
+      for (let i: number = 0; i < raw.items.length; i++) {
+        const hydrated: ChannelBlogItem = SubjectDetailViewModel.hydrateBlogItem(raw.items[i]);
+        if (hydrated.id.length > 0 && !seen.has(hydrated.id)) {
+          seen.add(hydrated.id);
+          items.push(hydrated);
+        }
+      }
+    }
+    out.items = items;
+    out.currentPage = (raw.currentPage ?? 0) > 0 ? raw.currentPage : (items.length > 0 ? 1 : 0);
+    out.totalPages = (raw.totalPages ?? 0) >= out.currentPage ? raw.totalPages : out.currentPage;
+    out.hasMore = items.length > 0 && (raw.hasMore ?? false) && out.currentPage < out.totalPages;
+    return out;
+  }
+
+  private static hydrateTopicsFull(raw: SubjectTopicsFullData): SubjectTopicsFullData {
+    const out: SubjectTopicsFullData = new SubjectTopicsFullData();
+    const seen: Set<string> = new Set<string>();
+    const items: SubjectTopicItem[] = [];
+    if (Array.isArray(raw.items)) {
+      for (let i: number = 0; i < raw.items.length; i++) {
+        const hydrated: SubjectTopicItem = SubjectDetailViewModel.hydrateTopicItem(raw.items[i]);
+        if (hydrated.topicId.length > 0 && !seen.has(hydrated.topicId)) {
+          seen.add(hydrated.topicId);
+          items.push(hydrated);
+        }
+      }
+    }
+    out.items = items;
+    out.fetchedAtMs = raw.fetchedAtMs ?? 0;
+    return out;
+  }
+
   private hydrateFromCache(subjectId: number, titleHint: string, coverHint: string): void {
     const cachedDetail: SubjectItem | null = BangumiRepository.loadCachedJson<SubjectItem>(`subj_detail_${subjectId}`);
     if (cachedDetail !== null && (cachedDetail.id ?? 0) > 0) {
@@ -302,6 +415,8 @@ export class SubjectDetailViewModel {
 
   async load(subjectId: number, titleHint: string, coverHint: string): Promise<void> {
     this.loadSeq = this.loadSeq + 1;
+    this.reviewsSeq = this.reviewsSeq + 1;
+    this.topicsSeq = this.topicsSeq + 1;
     const seq: number = this.loadSeq;
     this.subjectId = subjectId;
 
@@ -312,6 +427,21 @@ export class SubjectDetailViewModel {
     this.relationsError = '';
     this.boardError = '';
     this.commentsError = '';
+
+    this.allReviews = [];
+    this.reviewsPage = 0;
+    this.reviewsTotalPages = 0;
+    this.reviewsHasMore = false;
+    this.isLoadingReviews = false;
+    this.isLoadingMoreReviews = false;
+    this.reviewsError = '';
+    this.hasReviewsFullCache = false;
+    this.lastReviewsFailWasLoadMore = false;
+
+    this.allTopics = [];
+    this.isLoadingTopics = false;
+    this.topicsError = '';
+    this.hasTopicsFullCache = false;
 
     this.hydrateFromCache(subjectId, titleHint, coverHint);
 
@@ -548,6 +678,256 @@ export class SubjectDetailViewModel {
       });
 
     await Promise.all([detailTask, epTask, colTask, charTask, staffTask, relTask, boardTask, cmtTask, anitabiTask]);
+  }
+
+  async openReviewsSheet(forceRefresh: boolean = false): Promise<void> {
+    const targetSubjectId: number = this.subjectId;
+    if (targetSubjectId <= 0) {
+      return;
+    }
+    if (this.isLoadingReviews && !forceRefresh) {
+      return;
+    }
+
+    const cacheKey: string = `subj_reviews_${targetSubjectId}`;
+    if (this.allReviews.length === 0) {
+      const cachedRaw: SubjectReviewsPageData | null =
+        BangumiRepository.loadCachedJson<SubjectReviewsPageData>(cacheKey);
+      if (cachedRaw !== null) {
+        const cached: SubjectReviewsPageData = SubjectDetailViewModel.hydrateReviewsPage(cachedRaw);
+        if (cached.items.length > 0) {
+          this.allReviews = cached.items;
+          this.reviewsPage = cached.currentPage;
+          this.reviewsTotalPages = cached.totalPages;
+          this.reviewsHasMore = cached.hasMore;
+          this.hasReviewsFullCache = true;
+        }
+      }
+      if (this.allReviews.length === 0 && this.blogs.length > 0) {
+        this.allReviews = this.blogs.slice();
+        this.reviewsPage = 0;
+        this.reviewsTotalPages = 0;
+        this.reviewsHasMore = false;
+        this.hasReviewsFullCache = false;
+      }
+    }
+
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    if (
+      !forceRefresh &&
+      this.hasReviewsFullCache &&
+      ImmersiveHelper.shouldSkipBackgroundRefresh(
+        true,
+        session.settings.wifiOnlySilentRefresh,
+        session.settings.cacheFreshMinutes,
+        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+      )
+    ) {
+      return;
+    }
+
+    this.reviewsSeq = this.reviewsSeq + 1;
+    const seq: number = this.reviewsSeq;
+    this.reviewsError = '';
+    this.lastReviewsFailWasLoadMore = false;
+    this.isLoadingReviews = true;
+    this.isLoadingMoreReviews = false;
+
+    try {
+      const res: RepoResponse<SubjectReviewsPageData> =
+        await BangumiRepository.fetchSubjectReviews(targetSubjectId, 1);
+      if (seq !== this.reviewsSeq || targetSubjectId !== this.subjectId) {
+        return;
+      }
+      if (res.ok) {
+        const deduped: ChannelBlogItem[] = SubjectDetailViewModel.dedupBlogs(res.data.items);
+        if (deduped.length > 0) {
+          this.allReviews = deduped;
+          this.reviewsPage = res.data.currentPage;
+          this.reviewsTotalPages = res.data.totalPages;
+          this.reviewsHasMore = res.data.hasMore;
+          this.reviewsError = '';
+          this.hasReviewsFullCache = true;
+          const payload: SubjectReviewsPageData = new SubjectReviewsPageData();
+          payload.items = deduped;
+          payload.currentPage = res.data.currentPage;
+          payload.totalPages = res.data.totalPages;
+          payload.hasMore = res.data.hasMore;
+          BangumiRepository.saveCachedJson<SubjectReviewsPageData>(cacheKey, payload);
+        } else if (this.allReviews.length > 0) {
+          this.reviewsError = '未获取到最新日志，点击重试';
+          this.lastReviewsFailWasLoadMore = false;
+        } else {
+          this.reviewsPage = res.data.currentPage;
+          this.reviewsTotalPages = res.data.totalPages;
+          this.reviewsHasMore = false;
+          this.reviewsError = '';
+        }
+      } else {
+        this.reviewsError = res.errorMessage.length > 0 ? res.errorMessage : '日志加载失败，请重试';
+        this.lastReviewsFailWasLoadMore = false;
+      }
+    } finally {
+      if (seq === this.reviewsSeq && targetSubjectId === this.subjectId) {
+        this.isLoadingReviews = false;
+      }
+    }
+  }
+
+  async loadMoreReviews(): Promise<void> {
+    const targetSubjectId: number = this.subjectId;
+    if (
+      targetSubjectId <= 0 ||
+      !this.reviewsHasMore ||
+      this.isLoadingReviews ||
+      this.isLoadingMoreReviews
+    ) {
+      return;
+    }
+
+    const nextPage: number = this.reviewsPage < 1 ? 1 : this.reviewsPage + 1;
+    const cacheKey: string = `subj_reviews_${targetSubjectId}`;
+    this.reviewsSeq = this.reviewsSeq + 1;
+    const seq: number = this.reviewsSeq;
+    this.reviewsError = '';
+    this.lastReviewsFailWasLoadMore = false;
+    this.isLoadingMoreReviews = true;
+
+    try {
+      const res: RepoResponse<SubjectReviewsPageData> =
+        await BangumiRepository.fetchSubjectReviews(targetSubjectId, nextPage);
+      if (seq !== this.reviewsSeq || targetSubjectId !== this.subjectId) {
+        return;
+      }
+      if (res.ok) {
+        const seen: Set<string> = new Set<string>();
+        const merged: ChannelBlogItem[] = [];
+        for (let i: number = 0; i < this.allReviews.length; i++) {
+          const existing: ChannelBlogItem = this.allReviews[i];
+          if (existing.id.length > 0) {
+            seen.add(existing.id);
+          }
+          merged.push(existing);
+        }
+        let addedCount: number = 0;
+        for (let i: number = 0; i < res.data.items.length; i++) {
+          const incoming: ChannelBlogItem = res.data.items[i];
+          if (incoming.id.length > 0 && seen.has(incoming.id)) {
+            continue;
+          }
+          if (incoming.id.length > 0) {
+            seen.add(incoming.id);
+          }
+          merged.push(incoming);
+          addedCount = addedCount + 1;
+        }
+        this.allReviews = merged;
+        this.reviewsPage = res.data.currentPage >= nextPage ? res.data.currentPage : nextPage;
+        this.reviewsTotalPages = res.data.totalPages >= this.reviewsPage ? res.data.totalPages : this.reviewsPage;
+        this.reviewsHasMore = addedCount > 0 && res.data.hasMore;
+        this.reviewsError = '';
+        if (merged.length > 0) {
+          this.hasReviewsFullCache = true;
+          const payload: SubjectReviewsPageData = new SubjectReviewsPageData();
+          payload.items = merged;
+          payload.currentPage = this.reviewsPage;
+          payload.totalPages = this.reviewsTotalPages;
+          payload.hasMore = this.reviewsHasMore;
+          BangumiRepository.saveCachedJson<SubjectReviewsPageData>(cacheKey, payload);
+        }
+      } else {
+        this.reviewsError = res.errorMessage.length > 0 ? res.errorMessage : '加载更多失败，点击重试';
+        this.lastReviewsFailWasLoadMore = true;
+      }
+    } finally {
+      if (seq === this.reviewsSeq && targetSubjectId === this.subjectId) {
+        this.isLoadingMoreReviews = false;
+      }
+    }
+  }
+
+  async retryReviews(): Promise<void> {
+    if (this.lastReviewsFailWasLoadMore && this.reviewsHasMore) {
+      await this.loadMoreReviews();
+      return;
+    }
+    await this.openReviewsSheet(true);
+  }
+
+  async openTopicsSheet(forceRefresh: boolean = false): Promise<void> {
+    const targetSubjectId: number = this.subjectId;
+    if (targetSubjectId <= 0) {
+      return;
+    }
+    if (this.isLoadingTopics && !forceRefresh) {
+      return;
+    }
+
+    const cacheKey: string = `subj_topics_full_${targetSubjectId}`;
+    if (this.allTopics.length === 0) {
+      const cachedRaw: SubjectTopicsFullData | null =
+        BangumiRepository.loadCachedJson<SubjectTopicsFullData>(cacheKey);
+      if (cachedRaw !== null) {
+        const cached: SubjectTopicsFullData = SubjectDetailViewModel.hydrateTopicsFull(cachedRaw);
+        if (cached.items.length > 0) {
+          this.allTopics = cached.items;
+          this.hasTopicsFullCache = true;
+        }
+      }
+      if (this.allTopics.length === 0 && this.topics.length > 0) {
+        this.allTopics = this.topics.slice();
+        this.hasTopicsFullCache = false;
+      }
+    }
+
+    const session: AppSessionStore = AppSessionStore.getInstance();
+    if (
+      !forceRefresh &&
+      this.hasTopicsFullCache &&
+      ImmersiveHelper.shouldSkipBackgroundRefresh(
+        true,
+        session.settings.wifiOnlySilentRefresh,
+        session.settings.cacheFreshMinutes,
+        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+      )
+    ) {
+      return;
+    }
+
+    this.topicsSeq = this.topicsSeq + 1;
+    const seq: number = this.topicsSeq;
+    this.topicsError = '';
+    this.isLoadingTopics = true;
+
+    try {
+      const res: RepoResponse<SubjectTopicItem[]> =
+        await BangumiRepository.fetchSubjectBoardTopicsFull(targetSubjectId);
+      if (seq !== this.topicsSeq || targetSubjectId !== this.subjectId) {
+        return;
+      }
+      if (res.ok) {
+        const deduped: SubjectTopicItem[] = SubjectDetailViewModel.dedupTopics(res.data);
+        if (deduped.length > 0) {
+          this.allTopics = deduped;
+          this.topicsError = '';
+          this.hasTopicsFullCache = true;
+          const payload: SubjectTopicsFullData = new SubjectTopicsFullData();
+          payload.items = deduped;
+          payload.fetchedAtMs = Date.now();
+          BangumiRepository.saveCachedJson<SubjectTopicsFullData>(cacheKey, payload);
+        } else if (this.allTopics.length > 0) {
+          this.topicsError = '未获取到最新帖子，点击重试';
+        } else {
+          this.topicsError = '';
+        }
+      } else {
+        this.topicsError = res.errorMessage.length > 0 ? res.errorMessage : '帖子加载失败，请重试';
+      }
+    } finally {
+      if (seq === this.topicsSeq && targetSubjectId === this.subjectId) {
+        this.isLoadingTopics = false;
+      }
+    }
   }
 
   private applyLocalTrackedState(): void {

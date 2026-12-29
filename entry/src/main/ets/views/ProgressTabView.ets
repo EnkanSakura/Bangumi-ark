@@ -1,8 +1,9 @@
+import { FilterOption } from '../common/Constants';
 import { DesignTokens } from '../common/DesignTokens';
 import { EpisodeItem, SubjectItem } from '../model/BangumiModels';
 import { ImmersiveHelper, ScrollHideDetector } from '../utils/ImmersiveHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
-import { ProgressSubjectCardVM, ProgressViewModel } from '../viewmodel/ProgressViewModel';
+import { ProgressFilterState, ProgressSubjectCardVM, ProgressViewModel } from '../viewmodel/ProgressViewModel';
 import {
   BgmEmptyView,
   BgmEpisodeActionSheetContent,
@@ -14,49 +15,31 @@ import {
 import { BgmNetworkImage } from './components/BgmNetworkImage';
 
 @ComponentV2
-export struct ProgressTabView {
-  @Param vm: ProgressViewModel = new ProgressViewModel();
+struct ProgressFilterPage {
+  @Require @Param vm: ProgressViewModel;
+  @Require @Param pageIndex: number;
+  @Require @Param isLocalMode: boolean;
   @Param scroller: Scroller = new Scroller();
   @Param topContentOffset: number = 80;
   @Event onOpenSubject: (subject: SubjectItem, cardId: string) => void = () => {};
-  @Event onOpenEpisodeDiscussion: (card: ProgressSubjectCardVM, ep: EpisodeItem) => void = () => {};
+  @Event onOpenEpisodeMenu: (card: ProgressSubjectCardVM, ep: EpisodeItem) => void = () => {};
+  @Event onShowToast: (message: string) => void = () => {};
 
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   private scrollDetector: ScrollHideDetector = new ScrollHideDetector();
 
-  @Local showEpisodeSheet: boolean = false;
-  @Local activeCard: ProgressSubjectCardVM | null = null;
-  @Local activeEpisode: EpisodeItem = new EpisodeItem();
-
-  aboutToAppear(): void {
-    this.vm.ensureLoaded();
-  }
-
-  private showToast(message: string): void {
-    if (message.length === 0) {
-      return;
-    }
-    try {
-      this.getUIContext().getPromptAction().showToast({ message: message, duration: 1800 });
-    } catch (e) {
-      // Ignore toast failure if context is detaching
-    }
-  }
-
-  private openEpisodeMenu(card: ProgressSubjectCardVM, ep: EpisodeItem): void {
-    this.activeCard = card;
-    this.activeEpisode = ep;
-    this.showEpisodeSheet = true;
+  private currentState(): ProgressFilterState {
+    return this.isLocalMode ? this.vm.localState : this.vm.stateAt(this.pageIndex);
   }
 
   private handleTapEpisode(card: ProgressSubjectCardVM, ep: EpisodeItem): void {
     const action: string = this.session.settings.episodeTapAction;
     if (action === 'sheet' || action === 'preview') {
-      this.openEpisodeMenu(card, ep);
+      this.onOpenEpisodeMenu(card, ep);
       return;
     }
     this.vm.toggleEpisode(card, ep).then((msg: string) => {
-      this.showToast(msg);
+      this.onShowToast(msg);
     });
   }
 
@@ -81,46 +64,6 @@ export struct ProgressTabView {
       filtered.push(ep);
     }
     return filtered;
-  }
-
-  @Builder
-  private buildEpisodeSheet() {
-    BgmEpisodeActionSheetContent({
-      episode: this.activeEpisode,
-      subjectTitle: this.activeCard !== null ? this.activeCard.title : '',
-      showDiscussionAction: true,
-      onSelectStatus: (statusCode: number) => {
-        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
-        const epRef: EpisodeItem = this.activeEpisode;
-        this.showEpisodeSheet = false;
-        if (cardRef !== null) {
-          this.vm.setEpisodeStatus(cardRef, epRef, statusCode).then((msg: string) => {
-            this.showToast(msg);
-          });
-        }
-      },
-      onWatchUpTo: () => {
-        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
-        const epRef: EpisodeItem = this.activeEpisode;
-        this.showEpisodeSheet = false;
-        if (cardRef !== null) {
-          this.vm.watchUpToEpisode(cardRef, epRef).then((msg: string) => {
-            this.showToast(msg);
-          });
-        }
-      },
-      onOpenDiscussion: () => {
-        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
-        const epRef: EpisodeItem = this.activeEpisode;
-        this.showEpisodeSheet = false;
-        if (cardRef !== null) {
-          this.onOpenEpisodeDiscussion(cardRef, epRef);
-        }
-      },
-      onClose: () => {
-        this.showEpisodeSheet = false;
-      }
-    })
   }
 
   @Builder
@@ -228,7 +171,7 @@ export struct ProgressTabView {
               .onClick(() => {
                 ImmersiveHelper.triggerLightHaptic(this.session.settings.enableGridHaptic);
                 this.vm.watchNextEpisode(card).then((msg: string) => {
-                  this.showToast(msg);
+                  this.onShowToast(msg);
                 });
               })
           }
@@ -277,7 +220,7 @@ export struct ProgressTabView {
                   this.handleTapEpisode(card, target);
                 },
                 onLongPressEpisode: (target: EpisodeItem) => {
-                  this.openEpisodeMenu(card, target);
+                  this.onOpenEpisodeMenu(card, target);
                 }
               })
             }
@@ -312,15 +255,14 @@ export struct ProgressTabView {
   }
 
   build() {
-    Column() {
-      BgmImmersiveRefresh({
-        refreshing: this.vm.isRefreshing,
-        topOffset: this.topContentOffset,
-        onRefresh: () => {
-          this.vm.refresh();
-        }
-      }) {
-        if (this.vm.isLoading && this.vm.cards.length === 0) {
+    BgmImmersiveRefresh({
+      refreshing: this.currentState().isRefreshing,
+      topOffset: this.topContentOffset,
+      onRefresh: () => {
+        this.vm.refresh(this.isLocalMode ? undefined : this.pageIndex);
+      }
+    }) {
+      if ((this.currentState().isLoading || !this.currentState().initialized) && this.currentState().cards.length === 0) {
         Scroll(this.scroller) {
           BgmLoadingView({ message: '正在同步追番进度格子…' })
         }
@@ -328,12 +270,12 @@ export struct ProgressTabView {
         .clip(false)
         .width('100%')
         .height('100%')
-      } else if (this.vm.errorMessage.length > 0 && this.vm.cards.length === 0) {
+      } else if (this.currentState().errorMessage.length > 0 && this.currentState().cards.length === 0) {
         Scroll(this.scroller) {
           BgmErrorView({
-            message: this.vm.errorMessage,
+            message: this.currentState().errorMessage,
             onRetry: () => {
-              this.vm.loadProgress(false);
+              this.vm.refresh(this.isLocalMode ? undefined : this.pageIndex);
             }
           })
         }
@@ -341,17 +283,17 @@ export struct ProgressTabView {
         .clip(false)
         .width('100%')
         .height('100%')
-      } else if (this.vm.cards.length === 0) {
+      } else if (this.currentState().cards.length === 0) {
         Scroll(this.scroller) {
           BgmEmptyView({
-            title: this.session.isLoggedIn ? '当前分类还没有追番条目' : '还没有正在追的番剧',
-            subtitle: this.session.isLoggedIn
-              ? '去「发现」逛逛每日放送或高分榜，将喜欢的作品标记为在看吧'
-              : '你可以一键导入今日热播新番体验五态进度格子，或在条目详情页加入追番（如需同步云端进度，可前往「时光机 → 应用设置」绑定账号）',
-            actionLabel: this.session.isLoggedIn ? '' : '导入今日热播新番体验',
+            title: this.isLocalMode ? '还没有正在追的番剧' : '当前分类还没有追番条目',
+            subtitle: this.isLocalMode
+              ? '你可以一键导入今日热播新番体验五态进度格子，或在条目详情页加入追番（如需同步云端进度，可前往「时光机 → 应用设置」绑定账号）'
+              : '去「发现」逛逛每日放送或高分榜，将喜欢的作品标记为在看吧',
+            actionLabel: this.isLocalMode ? '导入今日热播新番体验' : '',
             onAction: () => {
               this.vm.importTodayPopularAnime().then((msg: string) => {
-                this.showToast(msg);
+                this.onShowToast(msg);
               });
             }
           })
@@ -363,11 +305,11 @@ export struct ProgressTabView {
       } else {
         List({ space: this.session.settings.listSpace(), scroller: this.scroller }) {
           ListItemGroup({ header: this.buildTopSpacerAndLegend(), space: this.session.settings.listSpace() }) {
-            ForEach(this.vm.cards, (card: ProgressSubjectCardVM) => {
+            ForEach(this.currentState().cards, (card: ProgressSubjectCardVM) => {
               ListItem() {
                 this.buildProgressCard(card)
               }
-            }, (card: ProgressSubjectCardVM) => `prog_${card.subjectId}_${card.watchedCount}_${card.episodes.length}_${this.session.settings.showUnairedEpisodes}`)
+            }, (card: ProgressSubjectCardVM) => `prog_${this.currentState().filterType}_${card.subjectId}_${card.watchedCount}_${card.episodes.length}_${this.session.settings.showUnairedEpisodes}`)
           }
         }
         .lanes(this.session.isWideScreen() ? 2 : 1, 12)
@@ -375,17 +317,183 @@ export struct ProgressTabView {
         .height('100%')
         .clip(false)
         .cachedCount(3, true)
-        .padding({ left: DesignTokens.pageMargin(this.session.breakpoint), right: DesignTokens.pageMargin(this.session.breakpoint) })
+        .padding({
+          left: DesignTokens.pageMargin(this.session.breakpoint),
+          right: DesignTokens.pageMargin(this.session.breakpoint)
+        })
         .contentEndOffset(DesignTokens.tabContentEndOffset(this.session.bottomAvoidHeight))
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .onDidScroll((scrollOffset: number) => {
+          if (!this.isLocalMode && this.vm.selectedFilterIndex !== this.pageIndex) {
+            return;
+          }
           const curY: number = this.scroller.currentOffset()?.yOffset ?? 0;
           this.scrollDetector.onDidScroll(scrollOffset, curY, (hidden: boolean) => {
             this.session.setBarsHidden(hidden);
           });
         })
       }
+    }
+  }
+}
+
+@ComponentV2
+export struct ProgressTabView {
+  @Param vm: ProgressViewModel = new ProgressViewModel();
+  @Param scrollers: Scroller[] = [];
+  @Param topContentOffset: number = 80;
+  @Event onOpenSubject: (subject: SubjectItem, cardId: string) => void = () => {};
+  @Event onOpenEpisodeDiscussion: (card: ProgressSubjectCardVM, ep: EpisodeItem) => void = () => {};
+
+  @Local session: AppSessionStore = AppSessionStore.getInstance();
+  @Local showEpisodeSheet: boolean = false;
+  @Local activeCard: ProgressSubjectCardVM | null = null;
+  @Local activeEpisode: EpisodeItem = new EpisodeItem();
+
+  private swiperController: SwiperController = new SwiperController();
+  private readonly fallbackScroller: Scroller = new Scroller();
+  private lastSwiperIndex: number = 0;
+
+  aboutToAppear(): void {
+    this.vm.ensureLoaded();
+    this.lastSwiperIndex = this.vm.selectedFilterIndex;
+  }
+
+  @Monitor('vm.selectedFilterIndex')
+  onFilterIndexChanged(): void {
+    if (!this.session.isLoggedIn) {
+      return;
+    }
+    const targetIdx: number = this.vm.selectedFilterIndex;
+    if (targetIdx === this.lastSwiperIndex) {
+      return;
+    }
+    this.lastSwiperIndex = targetIdx;
+    try {
+      this.swiperController.changeIndex(targetIdx, true);
+    } catch (e) {
+      // Ignore if Swiper is not mounted yet
+    }
+  }
+
+  private scrollerFor(idx: number): Scroller {
+    if (idx >= 0 && idx < this.scrollers.length) {
+      return this.scrollers[idx];
+    }
+    return this.fallbackScroller;
+  }
+
+  private showToast(message: string): void {
+    if (message.length === 0) {
+      return;
+    }
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: message, duration: 1800 });
+    } catch (e) {
+      // Ignore toast failure if context is detaching
+    }
+  }
+
+  private openEpisodeMenu(card: ProgressSubjectCardVM, ep: EpisodeItem): void {
+    this.activeCard = card;
+    this.activeEpisode = ep;
+    this.showEpisodeSheet = true;
+  }
+
+  @Builder
+  private buildEpisodeSheet() {
+    BgmEpisodeActionSheetContent({
+      episode: this.activeEpisode,
+      subjectTitle: this.activeCard !== null ? this.activeCard.title : '',
+      showDiscussionAction: true,
+      onSelectStatus: (statusCode: number) => {
+        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
+        const epRef: EpisodeItem = this.activeEpisode;
+        this.showEpisodeSheet = false;
+        if (cardRef !== null) {
+          this.vm.setEpisodeStatus(cardRef, epRef, statusCode).then((msg: string) => {
+            this.showToast(msg);
+          });
+        }
+      },
+      onWatchUpTo: () => {
+        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
+        const epRef: EpisodeItem = this.activeEpisode;
+        this.showEpisodeSheet = false;
+        if (cardRef !== null) {
+          this.vm.watchUpToEpisode(cardRef, epRef).then((msg: string) => {
+            this.showToast(msg);
+          });
+        }
+      },
+      onOpenDiscussion: () => {
+        const cardRef: ProgressSubjectCardVM | null = this.activeCard;
+        const epRef: EpisodeItem = this.activeEpisode;
+        this.showEpisodeSheet = false;
+        if (cardRef !== null) {
+          this.onOpenEpisodeDiscussion(cardRef, epRef);
+        }
+      },
+      onClose: () => {
+        this.showEpisodeSheet = false;
+      }
+    })
+  }
+
+  build() {
+    Column() {
+      if (this.session.isLoggedIn && this.session.currentUser.username.length > 0) {
+        Swiper(this.swiperController) {
+          ForEach(this.vm.filterOptions, (opt: FilterOption, idx: number) => {
+            ProgressFilterPage({
+              vm: this.vm,
+              pageIndex: idx,
+              isLocalMode: false,
+              scroller: this.scrollerFor(idx),
+              topContentOffset: this.topContentOffset,
+              onOpenSubject: (s: SubjectItem, cardId: string) => {
+                this.onOpenSubject(s, cardId);
+              },
+              onOpenEpisodeMenu: (card: ProgressSubjectCardVM, ep: EpisodeItem) => {
+                this.openEpisodeMenu(card, ep);
+              },
+              onShowToast: (msg: string) => {
+                this.showToast(msg);
+              }
+            })
+          }, (opt: FilterOption) => `prog_tab_${opt.key}`)
+        }
+        .index(this.vm.selectedFilterIndex)
+        .loop(false)
+        .indicator(false)
+        .cachedCount(1)
+        .duration(240)
+        .curve(Curve.EaseOut)
+        .clip(false)
+        .width('100%')
+        .height('100%')
+        .onChange((index: number) => {
+          this.lastSwiperIndex = index;
+          this.vm.selectFilterByIndex(index);
+        })
+      } else {
+        ProgressFilterPage({
+          vm: this.vm,
+          pageIndex: 0,
+          isLocalMode: true,
+          scroller: this.scrollerFor(0),
+          topContentOffset: this.topContentOffset,
+          onOpenSubject: (s: SubjectItem, cardId: string) => {
+            this.onOpenSubject(s, cardId);
+          },
+          onOpenEpisodeMenu: (card: ProgressSubjectCardVM, ep: EpisodeItem) => {
+            this.openEpisodeMenu(card, ep);
+          },
+          onShowToast: (msg: string) => {
+            this.showToast(msg);
+          }
+        })
       }
     }
     .clip(false)

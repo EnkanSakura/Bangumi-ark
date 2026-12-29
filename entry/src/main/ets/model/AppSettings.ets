@@ -1,5 +1,6 @@
 import { ApiConstants, SubjectTypeCode } from '../common/Constants';
 import { ThemePalette } from '../common/ThemePalette';
+import { normalizeCapsuleCategory } from './BangumiModels';
 
 export interface AppSettingsRaw {
   proxyEnabled?: boolean;
@@ -638,7 +639,7 @@ export class AppSettings {
       }
     }
     this.rakuenBlockedKeywords = nextKws;
-    this.defaultCapsuleType = raw.defaultCapsuleType ?? 'all';
+    this.defaultCapsuleType = normalizeCapsuleCategory(raw.defaultCapsuleType ?? 'all');
     this.imageQuality = (raw.imageQuality === 'high' || raw.imageQuality === 'medium') ? raw.imageQuality : 'auto';
     this.saveSearchHistory = raw.saveSearchHistory ?? true;
 
