@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/HarmonyOS-API%2026-0A59F7?style=flat-square" alt="HarmonyOS API 26" />
   <img src="https://img.shields.io/badge/ArkTS-ArkUI%20V2-317AF7?style=flat-square" alt="ArkUI V2" />
   <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/License-MITNC--1.1-6E56CF?style=flat-square" alt="License MITNC-1.1" />
+    <img src="https://img.shields.io/badge/License-MITNA--1.1.471-red?style=flat-square" alt="License MITNA-1.1.471" />
   </a>
   <a href="https://github.com/EnkanSakura/Bangumi-ark/stargazers">
     <img src="https://img.shields.io/github/stars/EnkanSakura/Bangumi-ark?style=flat-square&color=E3791E" alt="GitHub Stars" />
@@ -131,4 +131,3 @@ Sincere thanks to all authors and contributors.
 - All data displayed in this project comes from third-party websites. This app does not provide any media downloading, direct playback, or data modification features.
 - This project promises not to store any third-party user information on external servers controlled by the author.
 - Source code is provided for learning and exchange only and must not be used for commercial purposes. Please contact the author regarding any infringement concerns.
-- Licensed under [MIT + No Capture License (MITNC-1.1)](./LICENSE) (`LicenseRef-MITNC-1.1`).

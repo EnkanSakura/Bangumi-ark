@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/HarmonyOS-API%2026-0A59F7?style=flat-square" alt="HarmonyOS API 26" />
   <img src="https://img.shields.io/badge/ArkTS-ArkUI%20V2-317AF7?style=flat-square" alt="ArkUI V2" />
   <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/License-MITNC--1.1-6E56CF?style=flat-square" alt="License MITNC-1.1" />
+    <img src="https://img.shields.io/badge/License-MITNA--1.1.471-red?style=flat-square" alt="License MITNA-1.1.471" />
   </a>
   <a href="https://github.com/EnkanSakura/Bangumi-ark/stargazers">
     <img src="https://img.shields.io/github/stars/EnkanSakura/Bangumi-ark?style=flat-square&color=E3791E" alt="GitHub Stars" />
@@ -132,4 +132,3 @@
 - 本项目所有数据信息均来自各种网站，不提供任何形式的媒体下载、直接播放和修改功能
 - 本项目承诺不保存任何第三方用户信息
 - 本项目代码仅供学习交流，不得用于商业用途，若侵权请联系
-  
