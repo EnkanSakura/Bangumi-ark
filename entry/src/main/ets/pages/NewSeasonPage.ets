@@ -74,7 +74,7 @@ struct NewSeasonPage {
     const cacheKey: string = `new_season_${this.selectedYear}_${this.selectedMonth}_${this.selectedSort}`;
     if (reset) {
       if (!isRefresh) {
-        const cached: SubjectItem[] = BangumiRepository.loadCachedSubjects(cacheKey);
+        const cached: SubjectItem[] = await BangumiRepository.loadCachedSubjectsAsync(cacheKey);
         if (cached.length > 0) {
           this.items = cached;
         } else {

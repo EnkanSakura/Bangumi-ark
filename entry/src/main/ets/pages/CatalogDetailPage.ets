@@ -37,7 +37,7 @@ struct CatalogDetailPage {
 
   private async loadData(id: string): Promise<void> {
     this.catalogId = id;
-    const cached: CatalogDetailData | null = BangumiRepository.loadCachedJson<CatalogDetailData>(`cat_detail_${id}`);
+    const cached: CatalogDetailData | null = await BangumiRepository.loadCachedJsonAsync<CatalogDetailData>(`cat_detail_${id}`);
     if (cached !== null && (cached.title.length > 0 || cached.subjects.length > 0)) {
       this.detail = cached;
     } else {

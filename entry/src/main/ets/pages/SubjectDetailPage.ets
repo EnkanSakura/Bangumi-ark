@@ -21,6 +21,7 @@ import {
   TagBrowserRouteParam,
   TopicDetailRouteParam
 } from '../model/BangumiModels';
+import { HtmlParser } from '../utils/HtmlParser';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../utils/LongTakeTransition';
@@ -33,6 +34,7 @@ import {
   BgmSectionLoading
 } from '../views/components/CommonComponents';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
+import { ImageViewer, ImageViewerItem } from '../views/components/ImageViewer';
 import {
   SubjectBlogSheetContent,
   SubjectTopicSheetContent
@@ -214,6 +216,29 @@ struct SubjectDetailPage {
   @Local showSectionDetailSheet: boolean = false;
   @Local activeDetailSheetKey: string = '';
   @Local showReaderSheet: boolean = false;
+  @Local showHdViewer: boolean = false;
+
+  @Builder
+  private buildHdViewerModal() {
+    ImageViewer({
+      images: [this.buildCoverViewerItem()],
+      initialIndex: 0,
+      onClose: () => {
+        this.showHdViewer = false;
+      }
+    })
+  }
+
+  private buildCoverViewerItem(): ImageViewerItem {
+    const item: ImageViewerItem = {
+      previewUrl: this.vm.subject.coverUrl,
+      originalUrl: this.vm.subject.coverLargeUrl.length > 0
+        ? this.vm.subject.coverLargeUrl
+        : HtmlParser.toLargeImageUrl(this.vm.subject.coverUrl),
+      title: this.vm.subject.displayTitle(this.session.settings.titleLanguage)
+    };
+    return item;
+  }
   @Local readerKind: string = '';
   @Local readerBlog: ChannelBlogItem = new ChannelBlogItem();
   @Local readerTopic: SubjectTopicItem = new SubjectTopicItem();
@@ -1354,13 +1379,20 @@ struct SubjectDetailPage {
   @Builder
   private buildHeroSection() {
     Row({ space: this.session.isSubjectDualPane() ? DesignTokens.SPACE_MD : DesignTokens.SPACE_LG }) {
-      BgmNetworkImage({
-        imgUrl: this.vm.subject.coverLargeUrl.length > 0 ? this.vm.subject.coverLargeUrl : this.vm.subject.coverUrl,
-        imgWidth: 108,
-        imgHeight: 152,
-        imgRadius: DesignTokens.RADIUS_SM,
-        fallbackIcon: $r('sys.symbol.picture'),
-        fallbackIconSize: 28
+      Stack() {
+        BgmNetworkImage({
+          imgUrl: this.vm.subject.coverUrl,
+          imgWidth: 108,
+          imgHeight: 152,
+          imgRadius: DesignTokens.RADIUS_SM,
+          fallbackIcon: $r('sys.symbol.picture'),
+          fallbackIconSize: 28
+        })
+      }
+      .onClick(() => {
+        if (this.vm.subject.coverUrl.length > 0 || this.vm.subject.coverLargeUrl.length > 0) {
+          this.showHdViewer = true;
+        }
       })
 
       Column({ space: DesignTokens.SPACE_SM_XS }) {
@@ -2631,6 +2663,14 @@ struct SubjectDetailPage {
         .height('100%')
         .alignItems(HorizontalAlign.Center)
         .backgroundColor($r('app.color.bg_canvas'))
+
+        Column()
+          .width(0)
+          .height(0)
+          .hitTestBehavior(HitTestMode.None)
+          .bindContentCover($$this.showHdViewer, this.buildHdViewerModal(), {
+            modalTransition: ModalTransition.ALPHA
+          })
 
         // Separate 0x0 sibling anchor nodes so each bindSheet stays independent and declarative.
         Column()

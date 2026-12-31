@@ -48,7 +48,7 @@ export struct SubjectBlogSheetContent {
     this.loadSeq = this.loadSeq + 1;
     const seq: number = this.loadSeq;
     const cacheKey: string = `blog_detail_${id}`;
-    const cached: BlogDetailData | null = BangumiRepository.loadCachedJson<BlogDetailData>(cacheKey);
+    const cached: BlogDetailData | null = await BangumiRepository.loadCachedJsonAsync<BlogDetailData>(cacheKey);
     const hasCache: boolean = cached !== null && ((cached.content ?? '').length > 0 || (cached.title ?? '').length > 0);
     if (hasCache && cached !== null) {
       this.detail = cached;
@@ -57,7 +57,7 @@ export struct SubjectBlogSheetContent {
         true,
         this.session.settings.wifiOnlySilentRefresh,
         this.session.settings.cacheFreshMinutes,
-        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+        await ResponseCacheStore.getEntryAgeMinutesAsync(cacheKey)
       )) {
         return;
       }
@@ -287,7 +287,7 @@ export struct SubjectTopicSheetContent {
     this.loadSeq = this.loadSeq + 1;
     const seq: number = this.loadSeq;
     const cacheKey: string = `topic_detail_${this.topicType}_${id}`;
-    const cached: TopicDetailData | null = BangumiRepository.loadCachedJson<TopicDetailData>(cacheKey);
+    const cached: TopicDetailData | null = await BangumiRepository.loadCachedJsonAsync<TopicDetailData>(cacheKey);
     if (cached !== null && ((cached.content ?? '').length > 0 || (cached.replies ?? []).length > 0)) {
       this.detail = cached;
       if (this.detail.title.length === 0) {
@@ -298,7 +298,7 @@ export struct SubjectTopicSheetContent {
         true,
         this.session.settings.wifiOnlySilentRefresh,
         this.session.settings.cacheFreshMinutes,
-        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+        await ResponseCacheStore.getEntryAgeMinutesAsync(cacheKey)
       )) {
         return;
       }

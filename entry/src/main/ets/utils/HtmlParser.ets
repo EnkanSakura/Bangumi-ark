@@ -35,24 +35,57 @@ interface ClassifiedTimelineLink {
 }
 
 export class HtmlParser {
-  static normalizeImageUrl(raw: string, webBase: string = ApiConstants.WEB_BASE): string {
+  static stripLargeImageUrl(url: string): string {
+    if (url.length === 0) {
+      return '';
+    }
+    const isLain: boolean = url.includes('lain.bgm.tv') || url.includes('lain.bangumi.tv') || url.startsWith('/pic/');
+    if (!isLain) {
+      return url;
+    }
+    return url
+      .replace(/\/r\/\d+(?:x\d+)?\/pic\/cover\/(?:g|s|m|c|l)\//gi, '/pic/cover/c/')
+      .replace(/\/r\/\d+(?:x\d+)?\/pic\/(?:crt|user|icon)\/(?:g|s|m|c|l)\//gi, (m: string) =>
+        m.replace(/\/r\/\d+(?:x\d+)?\//i, '/').replace(/\/(?:g|s|m|c|l)\/$/i, '/m/')
+      )
+      .replace(/\/pic\/cover\/l\//gi, '/pic/cover/c/')
+      .replace(/\/pic\/crt\/l\//gi, '/pic/crt/m/')
+      .replace(/\/pic\/user\/l\//gi, '/pic/user/m/')
+      .replace(/\/pic\/icon\/l\//gi, '/pic/icon/m/');
+  }
+
+  static toLargeImageUrl(url: string): string {
+    if (url.length === 0) {
+      return '';
+    }
+    const isLain: boolean = url.includes('lain.bgm.tv') || url.includes('lain.bangumi.tv') || url.startsWith('/pic/');
+    if (!isLain) {
+      return url;
+    }
+    return url
+      .replace(/\/r\/\d+(?:x\d+)?\/pic\//gi, '/pic/')
+      .replace(/\/pic\/cover\/(?:g|s|m|c|l)\//gi, '/pic/cover/l/')
+      .replace(/\/pic\/crt\/(?:g|s|m|c|l)\//gi, '/pic/crt/l/')
+      .replace(/\/pic\/user\/(?:g|s|m|c|l)\//gi, '/pic/user/l/')
+      .replace(/\/pic\/icon\/(?:g|s|m|c|l)\//gi, '/pic/icon/l/');
+  }
+
+  static normalizeImageUrl(raw: string, webBase: string = ApiConstants.WEB_BASE, allowLarge: boolean = false): string {
     const trimmed: string = raw.trim();
     if (trimmed.length === 0) {
       return '';
     }
+    let normalized: string = trimmed;
     if (trimmed.startsWith('https://')) {
-      return trimmed;
+      normalized = trimmed;
+    } else if (trimmed.startsWith('http://')) {
+      normalized = `https://${trimmed.substring(7)}`;
+    } else if (trimmed.startsWith('//')) {
+      normalized = `https:${trimmed}`;
+    } else if (trimmed.startsWith('/')) {
+      normalized = `${webBase}${trimmed}`;
     }
-    if (trimmed.startsWith('http://')) {
-      return `https://${trimmed.substring(7)}`;
-    }
-    if (trimmed.startsWith('//')) {
-      return `https:${trimmed}`;
-    }
-    if (trimmed.startsWith('/')) {
-      return `${webBase}${trimmed}`;
-    }
-    return trimmed;
+    return allowLarge ? normalized : HtmlParser.stripLargeImageUrl(normalized);
   }
 
   static decodeEntities(text: string): string {

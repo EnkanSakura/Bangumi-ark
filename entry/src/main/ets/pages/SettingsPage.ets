@@ -225,6 +225,8 @@ struct SettingsPage {
   // Cache stats
   @Local cachedImageCount: number = 0;
   @Local cachedImageKb: number = 0;
+  @Local cachedImageDiskCount: number = 0;
+  @Local cachedImageDiskKb: number = 0;
   @Local cachedApiCount: number = 0;
   @Local cachedApiFileCount: number = 0;
   @Local cachedApiKb: number = 0;
@@ -268,9 +270,28 @@ struct SettingsPage {
     this.cachedImageCount = ProxyImageLoader.getCacheCount();
     this.cachedImageKb = ProxyImageLoader.getEstimatedCacheKb();
     this.cachedApiCount = HttpClient.getApiCacheCount();
-    this.cachedApiFileCount = ResponseCacheStore.getEntryCount();
-    this.cachedApiKb = ResponseCacheStore.getTotalSizeKb();
-    this.cachedSearchCount = this.session.getSearchHistoryCount();
+    Promise.all([
+      ProxyImageLoader.getDiskCacheCountAsync(),
+      ProxyImageLoader.getDiskCacheKbAsync(),
+      ResponseCacheStore.getEntryCountAsync(),
+      ResponseCacheStore.getTotalSizeKbAsync(),
+      this.session.getSearchHistoryCountAsync()
+    ]).then((vals: [number, number, number, number, number]) => {
+      this.cachedImageDiskCount = vals[0];
+      this.cachedImageDiskKb = vals[1];
+      this.cachedApiFileCount = vals[2];
+      this.cachedApiKb = vals[3];
+      this.cachedSearchCount = vals[4];
+    }).catch(() => {
+      // Ignore stats query failure
+    });
+  }
+
+  private formatStorageSize(kb: number): string {
+    if (kb >= 1024) {
+      return `${(kb / 1024).toFixed(1)} MB`;
+    }
+    return `${kb} KB`;
   }
 
   private showToast(msg: string): void {
@@ -836,7 +857,7 @@ struct SettingsPage {
   }
 
   private async handleExportBackup(): Promise<void> {
-    const jsonStr: string = this.session.exportBackupJson();
+    const jsonStr: string = await this.session.exportBackupJsonAsync();
     this.backupJsonText = jsonStr;
     const copied: boolean = await WebDavSyncService.copyTextToClipboard(jsonStr);
     const savedPath: string = WebDavSyncService.saveSandboxBackupFile(jsonStr);
@@ -903,7 +924,7 @@ struct SettingsPage {
     await this.session.saveWebDavConfig(cfg);
     this.webDavBusy = true;
     this.webDavStatusMsg = '正在上传应用配置与追番备份…';
-    const jsonStr: string = this.session.exportBackupJson();
+    const jsonStr: string = await this.session.exportBackupJsonAsync();
     const res: SyncActionResult = await WebDavSyncService.uploadBackup(cfg, jsonStr);
     this.webDavBusy = false;
     this.webDavStatusMsg = res.message;
@@ -2362,17 +2383,24 @@ struct SettingsPage {
           .fontColor($r('app.color.text_primary'))
 
         Column({ space: 8 }) {
-          Text(`图片内存缓存：${this.cachedImageCount} 张 (${this.cachedImageKb} KB)`)
-            .fontSize(13)
-            .fontColor($r('app.color.text_secondary'))
+          Column({ space: 3 }) {
+            Text(`代理图片内存：${this.cachedImageCount} 张 (${this.formatStorageSize(this.cachedImageKb)})`)
+              .fontSize(13)
+              .fontColor($r('app.color.text_secondary'))
+            Text(`代理图片磁盘：${this.cachedImageDiskCount} 份 (${this.formatStorageSize(this.cachedImageDiskKb)})`)
+              .fontSize(13)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .alignItems(HorizontalAlign.Start)
           Button('清理图片缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
             .width('100%')
             .height(38)
             .fontSize(13)
             .onClick(() => {
-              this.session.clearImageCache();
-              this.refreshCacheStats();
-              this.showToast('已清理图片缓存');
+              this.session.clearImageCacheAsync().then(() => {
+                this.refreshCacheStats();
+                this.showToast('已清理图片缓存');
+              });
             })
         }
         .width('100%')
@@ -2382,17 +2410,24 @@ struct SettingsPage {
         .alignItems(HorizontalAlign.Start)
 
         Column({ space: 8 }) {
-          Text(`接口 JSON 缓存：${this.cachedApiFileCount} 份 (${this.cachedApiKb} KB) · 本次会话请求 ${this.cachedApiCount} 次`)
-            .fontSize(13)
-            .fontColor($r('app.color.text_secondary'))
+          Column({ space: 3 }) {
+            Text(`接口 JSON 缓存：${this.cachedApiFileCount} 份 (${this.formatStorageSize(this.cachedApiKb)})`)
+              .fontSize(13)
+              .fontColor($r('app.color.text_secondary'))
+            Text(`本次会话成功请求：${this.cachedApiCount} 次`)
+              .fontSize(13)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .alignItems(HorizontalAlign.Start)
           Button('清理接口缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
             .width('100%')
             .height(38)
             .fontSize(13)
             .onClick(() => {
-              this.session.clearApiJsonCache();
-              this.refreshCacheStats();
-              this.showToast('已清理接口 JSON 缓存');
+              this.session.clearApiJsonCacheAsync().then(() => {
+                this.refreshCacheStats();
+                this.showToast('已清理接口 JSON 缓存');
+              });
             })
         }
         .width('100%')
@@ -2427,9 +2462,10 @@ struct SettingsPage {
           .height(40)
           .fontSize(14)
           .onClick(() => {
-            this.session.clearAllCaches();
-            this.refreshCacheStats();
-            this.showToast('已清理图片与接口缓存');
+            this.session.clearAllCachesAsync().then(() => {
+              this.refreshCacheStats();
+              this.showToast('已清理图片与接口缓存');
+            });
           })
       }
       .width('100%')
@@ -3184,7 +3220,7 @@ struct SettingsPage {
                   SettingsCategoryRow({
                     iconRes: $r('sys.symbol.picture'),
                     title: '图片清晰度与缓存',
-                    summary: `${this.imageQualitySummary()} · 缓存 ${this.cachedImageCount} 张 (${this.cachedImageKb} KB)`,
+                    summary: `${this.imageQualitySummary()} · 内存 ${this.cachedImageCount} 张 (${this.formatStorageSize(this.cachedImageKb)}) · 磁盘 ${this.cachedImageDiskCount} 份 (${this.formatStorageSize(this.cachedImageDiskKb)})`,
                     onTapRow: () => {
                       this.openSheet('media_cache');
                     }

@@ -346,8 +346,28 @@ export class SubjectDetailViewModel {
     return out;
   }
 
-  private hydrateFromCache(subjectId: number, titleHint: string, coverHint: string): void {
-    const cachedDetail: SubjectItem | null = BangumiRepository.loadCachedJson<SubjectItem>(`subj_detail_${subjectId}`);
+  private async hydrateFromCacheAsync(subjectId: number, titleHint: string, coverHint: string): Promise<void> {
+    const cachedTuple: [
+      SubjectItem | null,
+      EpisodeItem[] | null,
+      CharacterItem[] | null,
+      StaffItem[] | null,
+      RelatedSubjectItem[] | null,
+      SubjectBoardData | null,
+      SubjectCommentItem[] | null,
+      AnitabiSubjectData | null
+    ] = await Promise.all([
+      BangumiRepository.loadCachedJsonAsync<SubjectItem>(`subj_detail_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<EpisodeItem[]>(`subj_eps_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<CharacterItem[]>(`subj_chars_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<StaffItem[]>(`subj_staff_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<RelatedSubjectItem[]>(`subj_rels_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<SubjectBoardData>(`subj_board_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<SubjectCommentItem[]>(`subj_cmts_${subjectId}`),
+      BangumiRepository.loadCachedJsonAsync<AnitabiSubjectData>(`subj_anitabi_${subjectId}`)
+    ]);
+
+    const cachedDetail: SubjectItem | null = cachedTuple[0];
     if (cachedDetail !== null && (cachedDetail.id ?? 0) > 0) {
       this.subject = SubjectDetailViewModel.hydrateSubject(cachedDetail);
     } else {
@@ -362,27 +382,27 @@ export class SubjectDetailViewModel {
       this.subject = placeholder;
     }
 
-    const cachedEps: EpisodeItem[] | null = BangumiRepository.loadCachedJson<EpisodeItem[]>(`subj_eps_${subjectId}`);
+    const cachedEps: EpisodeItem[] | null = cachedTuple[1];
     if (cachedEps !== null && Array.isArray(cachedEps) && cachedEps.length > 0) {
       this.episodes = SubjectDetailViewModel.hydrateEpisodes(cachedEps);
     }
 
-    const cachedChars: CharacterItem[] | null = BangumiRepository.loadCachedJson<CharacterItem[]>(`subj_chars_${subjectId}`);
+    const cachedChars: CharacterItem[] | null = cachedTuple[2];
     if (cachedChars !== null && Array.isArray(cachedChars) && cachedChars.length > 0) {
       this.characters = cachedChars;
     }
 
-    const cachedStaff: StaffItem[] | null = BangumiRepository.loadCachedJson<StaffItem[]>(`subj_staff_${subjectId}`);
+    const cachedStaff: StaffItem[] | null = cachedTuple[3];
     if (cachedStaff !== null && Array.isArray(cachedStaff) && cachedStaff.length > 0) {
       this.staffList = cachedStaff;
     }
 
-    const cachedRels: RelatedSubjectItem[] | null = BangumiRepository.loadCachedJson<RelatedSubjectItem[]>(`subj_rels_${subjectId}`);
+    const cachedRels: RelatedSubjectItem[] | null = cachedTuple[4];
     if (cachedRels !== null && Array.isArray(cachedRels) && cachedRels.length > 0) {
       this.relations = SubjectDetailViewModel.hydrateRelations(cachedRels);
     }
 
-    const cachedBoard: SubjectBoardData | null = BangumiRepository.loadCachedJson<SubjectBoardData>(`subj_board_${subjectId}`);
+    const cachedBoard: SubjectBoardData | null = cachedTuple[5];
     if (cachedBoard !== null) {
       if (Array.isArray(cachedBoard.blogs)) {
         this.blogs = cachedBoard.blogs;
@@ -392,12 +412,12 @@ export class SubjectDetailViewModel {
       }
     }
 
-    const cachedCmts: SubjectCommentItem[] | null = BangumiRepository.loadCachedJson<SubjectCommentItem[]>(`subj_cmts_${subjectId}`);
+    const cachedCmts: SubjectCommentItem[] | null = cachedTuple[6];
     if (cachedCmts !== null && Array.isArray(cachedCmts) && cachedCmts.length > 0) {
       this.comments = cachedCmts;
     }
 
-    const cachedAni: AnitabiSubjectData | null = BangumiRepository.loadCachedJson<AnitabiSubjectData>(`subj_anitabi_${subjectId}`);
+    const cachedAni: AnitabiSubjectData | null = cachedTuple[7];
     if (cachedAni !== null) {
       this.anitabi = SubjectDetailViewModel.hydrateAnitabi(cachedAni, subjectId);
       this.anitabiLoaded = true;
@@ -409,7 +429,7 @@ export class SubjectDetailViewModel {
     }
 
     if (!AppSessionStore.getInstance().isLoggedIn) {
-      this.applyLocalTrackedState();
+      await this.applyLocalTrackedStateAsync();
     }
   }
 
@@ -443,7 +463,10 @@ export class SubjectDetailViewModel {
     this.topicsError = '';
     this.hasTopicsFullCache = false;
 
-    this.hydrateFromCache(subjectId, titleHint, coverHint);
+    await this.hydrateFromCacheAsync(subjectId, titleHint, coverHint);
+    if (seq !== this.loadSeq) {
+      return;
+    }
 
     this.isLoadingDetail = this.subject.summary.length === 0 && this.subject.ratingTotal === 0;
     this.isLoadingEpisodes = this.episodes.length === 0;
@@ -460,19 +483,36 @@ export class SubjectDetailViewModel {
     const wifiOnly: boolean = session.settings.wifiOnlySilentRefresh;
     const freshMin: number = session.settings.cacheFreshMinutes;
 
-    const shouldSkip = (hasCache: boolean, key: string): boolean => {
+    const shouldSkipAsync = async (hasCache: boolean, key: string): Promise<boolean> => {
+      if (!hasCache) {
+        return false;
+      }
       return ImmersiveHelper.shouldSkipBackgroundRefresh(
-        hasCache,
+        true,
         wifiOnly,
         freshMin,
-        ResponseCacheStore.getEntryAgeMinutes(key)
+        await ResponseCacheStore.getEntryAgeMinutesAsync(key)
       );
     };
 
     // Launch every section independently so no slow API stalls any other section.
     const detailKey: string = `subj_detail_${subjectId}`;
     const hasDetailCache: boolean = this.subject.summary.length > 0 || this.subject.ratingTotal > 0;
-    const detailTask: Promise<void> = shouldSkip(hasDetailCache, detailKey)
+    const skipFlags: [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean] = await Promise.all([
+      shouldSkipAsync(hasDetailCache, detailKey),
+      shouldSkipAsync(this.episodes.length > 0, `subj_eps_${subjectId}`),
+      shouldSkipAsync(this.characters.length > 0, `subj_chars_${subjectId}`),
+      shouldSkipAsync(this.staffList.length > 0, `subj_staff_${subjectId}`),
+      shouldSkipAsync(this.relations.length > 0, `subj_rels_${subjectId}`),
+      shouldSkipAsync(this.blogs.length > 0 || this.topics.length > 0, `subj_board_${subjectId}`),
+      shouldSkipAsync(this.comments.length > 0, `subj_cmts_${subjectId}`),
+      shouldSkipAsync(this.anitabiLoaded, `subj_anitabi_${subjectId}`)
+    ]);
+    if (seq !== this.loadSeq) {
+      return;
+    }
+
+    const detailTask: Promise<void> = skipFlags[0]
       ? Promise.resolve()
       : BangumiRepository.fetchSubjectDetail(subjectId, token)
         .then((res: RepoResponse<SubjectItem | null>) => {
@@ -493,7 +533,7 @@ export class SubjectDetailViewModel {
           }
         });
 
-    const epTask: Promise<void> = shouldSkip(this.episodes.length > 0, `subj_eps_${subjectId}`)
+    const epTask: Promise<void> = skipFlags[1]
       ? Promise.resolve()
       : (session.isLoggedIn
         ? BangumiRepository.fetchUserSubjectEpisodes(subjectId, token, 50)
@@ -512,7 +552,7 @@ export class SubjectDetailViewModel {
         if (finalRes.ok) {
           this.episodes = finalRes.data;
           if (!session.isLoggedIn) {
-            this.applyLocalTrackedState();
+            await this.applyLocalTrackedStateAsync();
           }
           if (finalRes.data.length > 0) {
             BangumiRepository.saveCachedJson<EpisodeItem[]>(`subj_eps_${subjectId}`, finalRes.data);
@@ -542,7 +582,7 @@ export class SubjectDetailViewModel {
         })
       : Promise.resolve();
 
-    const charTask: Promise<void> = shouldSkip(this.characters.length > 0, `subj_chars_${subjectId}`)
+    const charTask: Promise<void> = skipFlags[2]
       ? Promise.resolve()
       : BangumiRepository.fetchSubjectCharacters(subjectId)
       .then((res: RepoResponse<CharacterItem[]>) => {
@@ -565,7 +605,7 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const staffTask: Promise<void> = shouldSkip(this.staffList.length > 0, `subj_staff_${subjectId}`)
+    const staffTask: Promise<void> = skipFlags[3]
       ? Promise.resolve()
       : BangumiRepository.fetchSubjectPersons(subjectId)
       .then((res: RepoResponse<StaffItem[]>) => {
@@ -588,7 +628,7 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const relTask: Promise<void> = shouldSkip(this.relations.length > 0, `subj_rels_${subjectId}`)
+    const relTask: Promise<void> = skipFlags[4]
       ? Promise.resolve()
       : BangumiRepository.fetchSubjectRelations(subjectId)
       .then((res: RepoResponse<RelatedSubjectItem[]>) => {
@@ -611,7 +651,7 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const boardTask: Promise<void> = shouldSkip(this.blogs.length > 0 || this.topics.length > 0, `subj_board_${subjectId}`)
+    const boardTask: Promise<void> = skipFlags[5]
       ? Promise.resolve()
       : BangumiRepository.fetchSubjectBoard(subjectId)
       .then((res: RepoResponse<SubjectBoardData>) => {
@@ -635,7 +675,7 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const cmtTask: Promise<void> = shouldSkip(this.comments.length > 0, `subj_cmts_${subjectId}`)
+    const cmtTask: Promise<void> = skipFlags[6]
       ? Promise.resolve()
       : BangumiRepository.fetchSubjectComments(subjectId)
       .then((res: RepoResponse<SubjectCommentItem[]>) => {
@@ -658,7 +698,7 @@ export class SubjectDetailViewModel {
         }
       });
 
-    const anitabiTask: Promise<void> = shouldSkip(this.anitabiLoaded, `subj_anitabi_${subjectId}`)
+    const anitabiTask: Promise<void> = skipFlags[7]
       ? Promise.resolve()
       : BangumiRepository.fetchAnitabiLandmarks(subjectId)
       .then((res: RepoResponse<AnitabiSubjectData>) => {
@@ -692,7 +732,7 @@ export class SubjectDetailViewModel {
     const cacheKey: string = `subj_reviews_${targetSubjectId}`;
     if (this.allReviews.length === 0) {
       const cachedRaw: SubjectReviewsPageData | null =
-        BangumiRepository.loadCachedJson<SubjectReviewsPageData>(cacheKey);
+        await BangumiRepository.loadCachedJsonAsync<SubjectReviewsPageData>(cacheKey);
       if (cachedRaw !== null) {
         const cached: SubjectReviewsPageData = SubjectDetailViewModel.hydrateReviewsPage(cachedRaw);
         if (cached.items.length > 0) {
@@ -720,7 +760,7 @@ export class SubjectDetailViewModel {
         true,
         session.settings.wifiOnlySilentRefresh,
         session.settings.cacheFreshMinutes,
-        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+        await ResponseCacheStore.getEntryAgeMinutesAsync(cacheKey)
       )
     ) {
       return;
@@ -866,7 +906,7 @@ export class SubjectDetailViewModel {
     const cacheKey: string = `subj_topics_full_${targetSubjectId}`;
     if (this.allTopics.length === 0) {
       const cachedRaw: SubjectTopicsFullData | null =
-        BangumiRepository.loadCachedJson<SubjectTopicsFullData>(cacheKey);
+        await BangumiRepository.loadCachedJsonAsync<SubjectTopicsFullData>(cacheKey);
       if (cachedRaw !== null) {
         const cached: SubjectTopicsFullData = SubjectDetailViewModel.hydrateTopicsFull(cachedRaw);
         if (cached.items.length > 0) {
@@ -888,7 +928,7 @@ export class SubjectDetailViewModel {
         true,
         session.settings.wifiOnlySilentRefresh,
         session.settings.cacheFreshMinutes,
-        ResponseCacheStore.getEntryAgeMinutes(cacheKey)
+        await ResponseCacheStore.getEntryAgeMinutesAsync(cacheKey)
       )
     ) {
       return;
@@ -930,8 +970,8 @@ export class SubjectDetailViewModel {
     }
   }
 
-  private applyLocalTrackedState(): void {
-    const locals: LocalTrackedRecord[] = BangumiRepository.loadLocalTracked();
+  private async applyLocalTrackedStateAsync(): Promise<void> {
+    const locals: LocalTrackedRecord[] = await BangumiRepository.loadLocalTrackedAsync();
     for (let i: number = 0; i < locals.length; i++) {
       if (locals[i].subjectId === this.subjectId) {
         this.isLocallyTracked = true;

@@ -27,6 +27,7 @@ export class CharacterDetailViewModel {
     d.name = raw.name ?? '';
     d.summary = raw.summary ?? '';
     d.avatarUrl = raw.avatarUrl ?? '';
+    d.avatarLargeUrl = raw.avatarLargeUrl ?? '';
     d.gender = raw.gender ?? '';
     d.birthdayText = raw.birthdayText ?? '';
     d.collectsCount = raw.collectsCount ?? 0;
@@ -62,7 +63,7 @@ export class CharacterDetailViewModel {
   async load(characterId: number, nameHint: string, avatarHint: string): Promise<void> {
     this.errorMessage = '';
 
-    const cachedDetail: CharacterDetailData | null = BangumiRepository.loadCachedJson<CharacterDetailData>(`char_detail_${characterId}`);
+    const cachedDetail: CharacterDetailData | null = await BangumiRepository.loadCachedJsonAsync<CharacterDetailData>(`char_detail_${characterId}`);
     if (cachedDetail !== null && (cachedDetail.id ?? 0) > 0) {
       this.detail = CharacterDetailViewModel.hydrateDetail(cachedDetail);
     } else {
@@ -73,12 +74,12 @@ export class CharacterDetailViewModel {
       this.detail = d;
     }
 
-    const cachedSubj: CharacterSubjectWork[] | null = BangumiRepository.loadCachedJson<CharacterSubjectWork[]>(`char_subjects_${characterId}`);
+    const cachedSubj: CharacterSubjectWork[] | null = await BangumiRepository.loadCachedJsonAsync<CharacterSubjectWork[]>(`char_subjects_${characterId}`);
     if (cachedSubj !== null && Array.isArray(cachedSubj) && cachedSubj.length > 0) {
       this.subjects = CharacterDetailViewModel.hydrateWorks(cachedSubj);
     }
 
-    const cachedVas: CharacterVoiceActor[] | null = BangumiRepository.loadCachedJson<CharacterVoiceActor[]>(`char_vas_${characterId}`);
+    const cachedVas: CharacterVoiceActor[] | null = await BangumiRepository.loadCachedJsonAsync<CharacterVoiceActor[]>(`char_vas_${characterId}`);
     if (cachedVas !== null && Array.isArray(cachedVas) && cachedVas.length > 0) {
       this.voiceActors = cachedVas;
     }

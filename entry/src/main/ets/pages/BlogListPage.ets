@@ -42,7 +42,7 @@ struct BlogListPage {
   private async loadData(isRefresh: boolean = false): Promise<void> {
     const cacheKey: string = `blog_list_${this.channelSlug}`;
     if (!isRefresh) {
-      const cached: ChannelBlogItem[] | null = BangumiRepository.loadCachedJson<ChannelBlogItem[]>(cacheKey);
+      const cached: ChannelBlogItem[] | null = await BangumiRepository.loadCachedJsonAsync<ChannelBlogItem[]>(cacheKey);
       if (cached !== null && cached.length > 0) {
         this.items = cached;
       } else {

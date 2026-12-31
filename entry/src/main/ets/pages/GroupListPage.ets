@@ -32,7 +32,7 @@ struct GroupListPage {
   private async loadData(isRefresh: boolean = false): Promise<void> {
     const cacheKey: string = 'group_list_discover';
     if (!isRefresh) {
-      const cached: GroupItem[] | null = BangumiRepository.loadCachedJson<GroupItem[]>(cacheKey);
+      const cached: GroupItem[] | null = await BangumiRepository.loadCachedJsonAsync<GroupItem[]>(cacheKey);
       if (cached !== null && cached.length > 0) {
         this.groups = cached;
       } else {

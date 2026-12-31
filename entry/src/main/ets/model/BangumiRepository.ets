@@ -2,6 +2,7 @@ import { ApiConstants, EpisodeStatusCode } from '../common/Constants';
 import { HttpClient, HttpResult } from '../utils/HttpClient';
 import { HtmlParser } from '../utils/HtmlParser';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { LocalDatabase } from '../utils/LocalDatabase';
 import { PreferencesStore, PrefKeys } from '../utils/PreferencesStore';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { AppSettings } from './AppSettings';
@@ -107,19 +108,6 @@ export class PagedResult<T> {
   }
 }
 
-interface LocalTrackedRecordRaw {
-  subjectId?: number;
-  subjectType?: number;
-  name?: string;
-  nameCn?: string;
-  coverUrl?: string;
-  totalEpisodes?: number;
-  watchedEpIds?: number[];
-  wishEpIds?: number[];
-  droppedEpIds?: number[];
-  updatedAt?: number;
-}
-
 export class BangumiRepository {
   private static currentSettings(): AppSettings {
     const raw: string = PreferencesStore.getString(PrefKeys.APP_SETTINGS, '');
@@ -135,14 +123,17 @@ export class BangumiRepository {
       return '';
     }
     const settings: AppSettings = BangumiRepository.currentSettings();
-    const quality: string = preferLarge ? 'high' : settings.imageQuality;
+    if (preferLarge) {
+      const largeCandidate: string = images.large ?? images.common ?? images.medium ?? images.small ?? images.grid ?? '';
+      return HtmlParser.toLargeImageUrl(HtmlParser.normalizeImageUrl(largeCandidate, settings.webBaseUrl(), true));
+    }
     const raw: string = ImmersiveHelper.pickImageUrl(
       images.large ?? '',
       images.common ?? '',
       images.medium ?? images.small ?? images.grid ?? '',
-      quality
+      settings.imageQuality
     );
-    return HtmlParser.normalizeImageUrl(raw, settings.webBaseUrl());
+    return HtmlParser.normalizeImageUrl(raw, settings.webBaseUrl(), false);
   }
 
   private static parseInfobox(rawList: BgmInfoboxEntryRaw[] | undefined | null, maxRows: number = 18): InfoboxRow[] {
@@ -280,8 +271,9 @@ export class BangumiRepository {
     profile.nickname = raw.nickname ?? '';
     profile.sign = (raw.sign ?? '').trim();
     profile.avatarUrl = HtmlParser.normalizeImageUrl(
-      raw.avatar?.large ?? raw.avatar?.medium ?? raw.avatar?.small ?? '',
-      BangumiRepository.currentWebBase()
+      raw.avatar?.medium ?? raw.avatar?.small ?? raw.avatar?.large ?? '',
+      BangumiRepository.currentWebBase(),
+      false
     );
     return profile;
   }
@@ -589,7 +581,8 @@ export class BangumiRepository {
       d.id = raw.id ?? characterId;
       d.name = (raw.name ?? '').trim();
       d.summary = (raw.summary ?? '').trim();
-      d.avatarUrl = BangumiRepository.pickCover(raw.images, true);
+      d.avatarUrl = BangumiRepository.pickCover(raw.images, false);
+      d.avatarLargeUrl = BangumiRepository.pickCover(raw.images, true);
       d.gender = (raw.gender ?? '').trim();
       d.birthdayText = BangumiRepository.formatBirthday(raw.birth_year, raw.birth_mon, raw.birth_day);
       d.collectsCount = raw.stat?.collects ?? 0;
@@ -679,7 +672,8 @@ export class BangumiRepository {
       d.id = raw.id ?? personId;
       d.name = (raw.name ?? '').trim();
       d.summary = (raw.summary ?? '').trim();
-      d.avatarUrl = BangumiRepository.pickCover(raw.images, true);
+      d.avatarUrl = BangumiRepository.pickCover(raw.images, false);
+      d.avatarLargeUrl = BangumiRepository.pickCover(raw.images, true);
       d.careers = Array.isArray(raw.career) ? raw.career : [];
       d.gender = (raw.gender ?? '').trim();
       d.birthdayText = BangumiRepository.formatBirthday(raw.birth_year, raw.birth_mon, raw.birth_day);
@@ -1381,8 +1375,8 @@ export class BangumiRepository {
     return new RepoResponse<YearbookSection[]>(true, sections);
   }
 
-  static loadCachedJson<T>(cacheKey: string): T | null {
-    const raw: string = ResponseCacheStore.getText(cacheKey);
+  static async loadCachedJsonAsync<T>(cacheKey: string): Promise<T | null> {
+    const raw: string = await ResponseCacheStore.getTextAsync(cacheKey);
     if (raw.length === 0) {
       return null;
     }
@@ -1401,8 +1395,8 @@ export class BangumiRepository {
     }
   }
 
-  static loadCachedSubjects(cacheKey: string): SubjectItem[] {
-    const raw: SubjectItem[] | null = BangumiRepository.loadCachedJson<SubjectItem[]>(cacheKey);
+  static async loadCachedSubjectsAsync(cacheKey: string): Promise<SubjectItem[]> {
+    const raw: SubjectItem[] | null = await BangumiRepository.loadCachedJsonAsync<SubjectItem[]>(cacheKey);
     if (raw === null || !Array.isArray(raw)) {
       return [];
     }
@@ -1527,58 +1521,22 @@ export class BangumiRepository {
     return new RepoResponse<GroupDetailData | null>(true, detail);
   }
 
-  // ==================== Local Storage Helpers ====================
+  // ==================== Local Storage Helpers (RelationalStore E2) ====================
 
-  static loadSearchHistory(): string[] {
-    const raw: string = PreferencesStore.getString(PrefKeys.SEARCH_HISTORY, '[]');
-    try {
-      const arr: Object[] = JSON.parse(raw) as Object[];
-      const result: string[] = [];
-      for (let i: number = 0; i < arr.length; i++) {
-        if (typeof arr[i] === 'string') {
-          result.push(arr[i] as string);
-        }
-      }
-      return result;
-    } catch (e) {
-      return [];
-    }
+  static async loadSearchHistoryAsync(): Promise<string[]> {
+    return await LocalDatabase.loadSearchHistory(50);
   }
 
   static async saveSearchHistory(history: string[]): Promise<void> {
-    await PreferencesStore.putString(PrefKeys.SEARCH_HISTORY, JSON.stringify(history));
+    await LocalDatabase.replaceAllSearchHistory(history);
   }
 
-  static loadLocalTracked(): LocalTrackedRecord[] {
-    const raw: string = PreferencesStore.getString(PrefKeys.LOCAL_TRACKED, '[]');
-    try {
-      const list: LocalTrackedRecordRaw[] = JSON.parse(raw) as LocalTrackedRecordRaw[];
-      const result: LocalTrackedRecord[] = [];
-      for (let i: number = 0; i < list.length; i++) {
-        const entry: LocalTrackedRecordRaw = list[i];
-        const rec: LocalTrackedRecord = new LocalTrackedRecord();
-        rec.subjectId = entry.subjectId ?? 0;
-        rec.subjectType = entry.subjectType ?? 2;
-        rec.name = entry.name ?? '';
-        rec.nameCn = entry.nameCn ?? '';
-        rec.coverUrl = entry.coverUrl ?? '';
-        rec.totalEpisodes = entry.totalEpisodes ?? 12;
-        rec.watchedEpIds = Array.isArray(entry.watchedEpIds) ? entry.watchedEpIds : [];
-        rec.wishEpIds = Array.isArray(entry.wishEpIds) ? entry.wishEpIds : [];
-        rec.droppedEpIds = Array.isArray(entry.droppedEpIds) ? entry.droppedEpIds : [];
-        rec.updatedAt = entry.updatedAt ?? 0;
-        if (rec.subjectId > 0) {
-          result.push(rec);
-        }
-      }
-      return result;
-    } catch (e) {
-      return [];
-    }
+  static async loadLocalTrackedAsync(): Promise<LocalTrackedRecord[]> {
+    return await LocalDatabase.loadLocalTracked();
   }
 
   static async saveLocalTracked(records: LocalTrackedRecord[]): Promise<void> {
-    await PreferencesStore.putString(PrefKeys.LOCAL_TRACKED, JSON.stringify(records));
+    await LocalDatabase.replaceAllLocalTracked(records);
   }
 
   static async addOrUpdateLocalTracked(
@@ -1587,14 +1545,6 @@ export class BangumiRepository {
     wishEpIds: number[] = [],
     droppedEpIds: number[] = []
   ): Promise<LocalTrackedRecord[]> {
-    const list: LocalTrackedRecord[] = BangumiRepository.loadLocalTracked();
-    let foundIdx: number = -1;
-    for (let i: number = 0; i < list.length; i++) {
-      if (list[i].subjectId === subject.id) {
-        foundIdx = i;
-        break;
-      }
-    }
     const rec: LocalTrackedRecord = new LocalTrackedRecord();
     rec.subjectId = subject.id;
     rec.subjectType = subject.subjectType;
@@ -1606,24 +1556,12 @@ export class BangumiRepository {
     rec.wishEpIds = wishEpIds;
     rec.droppedEpIds = droppedEpIds;
     rec.updatedAt = Date.now();
-    if (foundIdx >= 0) {
-      list[foundIdx] = rec;
-    } else {
-      list.unshift(rec);
-    }
-    await BangumiRepository.saveLocalTracked(list);
-    return list;
+    await LocalDatabase.upsertLocalTracked(rec);
+    return await LocalDatabase.loadLocalTracked();
   }
 
   static async removeLocalTracked(subjectId: number): Promise<LocalTrackedRecord[]> {
-    const list: LocalTrackedRecord[] = BangumiRepository.loadLocalTracked();
-    const next: LocalTrackedRecord[] = [];
-    for (let i: number = 0; i < list.length; i++) {
-      if (list[i].subjectId !== subjectId) {
-        next.push(list[i]);
-      }
-    }
-    await BangumiRepository.saveLocalTracked(next);
-    return next;
+    await LocalDatabase.removeLocalTracked(subjectId);
+    return await LocalDatabase.loadLocalTracked();
   }
 }

@@ -53,7 +53,7 @@ struct TagBrowserPage {
   private async loadTags(isRefresh: boolean = false): Promise<void> {
     const cacheKey: string = `tag_cloud_${this.channelSlug}`;
     if (!isRefresh) {
-      const cached: ChannelTagItem[] | null = BangumiRepository.loadCachedJson<ChannelTagItem[]>(cacheKey);
+      const cached: ChannelTagItem[] | null = await BangumiRepository.loadCachedJsonAsync<ChannelTagItem[]>(cacheKey);
       if (cached !== null && cached.length > 0) {
         this.tags = cached;
       } else {
@@ -85,7 +85,7 @@ struct TagBrowserPage {
     }
     const cacheKey: string = `tag_sub_${this.channelSlug}_${trimmed}`;
     if (!isRefresh) {
-      const cached: SubjectItem[] = BangumiRepository.loadCachedSubjects(cacheKey);
+      const cached: SubjectItem[] = await BangumiRepository.loadCachedSubjectsAsync(cacheKey);
       if (cached.length > 0) {
         this.subjects = cached;
       } else {

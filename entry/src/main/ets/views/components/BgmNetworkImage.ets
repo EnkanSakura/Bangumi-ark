@@ -13,9 +13,18 @@ export struct BgmNetworkImage {
 
   @Local pixelMap: image.PixelMap | null = null;
   @Local useProxyFetch: boolean = false;
+  private heldProxyUrl: string = '';
+  private isAlive: boolean = true;
 
   aboutToAppear(): void {
+    this.isAlive = true;
     this.syncImage();
+  }
+
+  aboutToDisappear(): void {
+    this.isAlive = false;
+    this.pixelMap = null;
+    this.releaseHeldRef();
   }
 
   @Monitor('imgUrl')
@@ -24,27 +33,61 @@ export struct BgmNetworkImage {
     this.syncImage();
   }
 
+  private releaseHeldRef(): void {
+    if (this.heldProxyUrl.length > 0) {
+      ProxyImageLoader.releaseRef(this.heldProxyUrl);
+      this.heldProxyUrl = '';
+    }
+  }
+
+  private acquireUrl(url: string): void {
+    if (this.heldProxyUrl === url) {
+      return;
+    }
+    this.releaseHeldRef();
+    if (url.length > 0) {
+      ProxyImageLoader.acquire(url);
+      this.heldProxyUrl = url;
+    }
+  }
+
+  private computeMaxEdgePx(): number {
+    const maxVp: number = Math.max(this.imgWidth, this.imgHeight, 48);
+    let px: number = Math.round(maxVp * 3);
+    try {
+      px = Math.round(this.getUIContext().vp2px(maxVp));
+    } catch (e) {
+      px = Math.round(maxVp * 3);
+    }
+    return Math.min(960, Math.max(192, px));
+  }
+
   private syncImage(): void {
     if (this.imgUrl.length === 0) {
       this.useProxyFetch = false;
       this.pixelMap = null;
+      this.releaseHeldRef();
       return;
     }
     if (HttpClient.isCustomProxyActive()) {
       this.useProxyFetch = true;
-      const cached: image.PixelMap | null = ProxyImageLoader.getCached(this.imgUrl);
+      const targetUrl: string = this.imgUrl;
+      this.acquireUrl(targetUrl);
+      const cached: image.PixelMap | null = ProxyImageLoader.getCached(targetUrl);
       if (cached !== null) {
         this.pixelMap = cached;
         return;
       }
-      const targetUrl: string = this.imgUrl;
-      ProxyImageLoader.load(targetUrl).then((pm: image.PixelMap | null) => {
-        if (this.imgUrl === targetUrl && pm !== null) {
+      const maxEdgePx: number = this.computeMaxEdgePx();
+      ProxyImageLoader.load(targetUrl, maxEdgePx).then((pm: image.PixelMap | null) => {
+        if (this.isAlive && this.imgUrl === targetUrl && pm !== null) {
           this.pixelMap = pm;
         }
       });
     } else {
       this.useProxyFetch = false;
+      this.pixelMap = null;
+      this.releaseHeldRef();
     }
   }
 

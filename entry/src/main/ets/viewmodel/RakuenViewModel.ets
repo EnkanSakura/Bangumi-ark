@@ -141,7 +141,7 @@ export class RakuenViewModel {
 
     if (!silent) {
       if (state.allTopics.length === 0) {
-        const cached: RakuenTopicItem[] | null = BangumiRepository.loadCachedJson<RakuenTopicItem[]>(cacheKey);
+        const cached: RakuenTopicItem[] | null = await BangumiRepository.loadCachedJsonAsync<RakuenTopicItem[]>(cacheKey);
         if (cached !== null && cached.length > 0) {
           state.allTopics = cached;
           state.isLoading = false;

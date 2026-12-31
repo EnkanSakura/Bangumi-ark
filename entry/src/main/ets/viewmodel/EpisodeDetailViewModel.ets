@@ -29,7 +29,7 @@ export class EpisodeDetailViewModel {
   async load(episodeId: number, epTitleHint: string): Promise<void> {
     this.errorMessage = '';
     const cacheKey: string = `ep_detail_${episodeId}`;
-    const cached: EpisodeDiscussionData | null = BangumiRepository.loadCachedJson<EpisodeDiscussionData>(cacheKey);
+    const cached: EpisodeDiscussionData | null = await BangumiRepository.loadCachedJsonAsync<EpisodeDiscussionData>(cacheKey);
     if (cached !== null) {
       if (cached.episode !== undefined) {
         this.episode = EpisodeDetailViewModel.hydrateEpisode(cached.episode);

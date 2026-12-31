@@ -143,11 +143,11 @@ export class TimeCapsuleViewModel {
     state.initialized = true;
   }
 
-  private hydrateFromCache(scope: CapsuleScope, state: CapsuleFeedState): void {
+  private async hydrateFromCacheAsync(scope: CapsuleScope, state: CapsuleFeedState): Promise<void> {
     if (state.items.length > 0) {
       return;
     }
-    const cached: TimelinePageData | null = this.loadCachedPage(this.cacheKeyFor(scope, state.key));
+    const cached: TimelinePageData | null = await this.loadCachedPageAsync(this.cacheKeyFor(scope, state.key));
     if (cached !== null && cached.items.length > 0) {
       state.items = cached.items;
       state.currentPage = cached.currentPage;
@@ -156,8 +156,8 @@ export class TimeCapsuleViewModel {
     }
   }
 
-  private loadCachedPage(cacheKey: string): TimelinePageData | null {
-    const rawText: string = ResponseCacheStore.getText(cacheKey);
+  private async loadCachedPageAsync(cacheKey: string): Promise<TimelinePageData | null> {
+    const rawText: string = await ResponseCacheStore.getTextAsync(cacheKey);
     if (rawText.length === 0) {
       return null;
     }
@@ -361,7 +361,7 @@ export class TimeCapsuleViewModel {
     state.loadMoreError = '';
 
     if (!silent) {
-      this.hydrateFromCache(scope, state);
+      await this.hydrateFromCacheAsync(scope, state);
       if (state.items.length === 0) {
         state.isLoading = true;
       }

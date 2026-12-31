@@ -111,15 +111,15 @@ export class DiscoverViewModel {
     return out;
   }
 
-  private hydrateFromCache(): void {
-    const cachedCal: CalendarDayGroup[] | null = BangumiRepository.loadCachedJson<CalendarDayGroup[]>('discover_calendar');
+  private async hydrateFromCacheAsync(): Promise<void> {
+    const cachedCal: CalendarDayGroup[] | null = await BangumiRepository.loadCachedJsonAsync<CalendarDayGroup[]>('discover_calendar');
     if (cachedCal !== null && cachedCal.length > 0 && this.calendarDays.length === 0) {
       this.calendarDays = this.hydrateCalendarDays(cachedCal);
     }
     for (let i: number = 0; i < this.channelSections.length; i++) {
       const sec: ChannelFeaturedSectionVM = this.channelSections[i];
       if (sec.items.length === 0) {
-        const cachedFeat: ChannelFeaturedItem[] | null = BangumiRepository.loadCachedJson<ChannelFeaturedItem[]>(`ch_feat_${sec.slug}`);
+        const cachedFeat: ChannelFeaturedItem[] | null = await BangumiRepository.loadCachedJsonAsync<ChannelFeaturedItem[]>(`ch_feat_${sec.slug}`);
         if (cachedFeat !== null && cachedFeat.length > 0) {
           sec.items = cachedFeat;
         }
@@ -134,13 +134,13 @@ export class DiscoverViewModel {
     }
     this.hasInitialized = true;
     this.syncChannelOrder();
-    this.hydrateFromCache();
+    await this.hydrateFromCacheAsync();
     const session: AppSessionStore = AppSessionStore.getInstance();
     const skipCal: boolean = ImmersiveHelper.shouldSkipBackgroundRefresh(
       this.calendarDays.length > 0,
       session.settings.wifiOnlySilentRefresh,
       session.settings.cacheFreshMinutes,
-      ResponseCacheStore.getEntryAgeMinutes('discover_calendar')
+      await ResponseCacheStore.getEntryAgeMinutesAsync('discover_calendar')
     );
     await Promise.all([
       skipCal ? Promise.resolve() : this.loadCalendar(),
@@ -197,7 +197,7 @@ export class DiscoverViewModel {
         sec.items.length > 0,
         session.settings.wifiOnlySilentRefresh,
         session.settings.cacheFreshMinutes,
-        ResponseCacheStore.getEntryAgeMinutes(`ch_feat_${sec.slug}`)
+        await ResponseCacheStore.getEntryAgeMinutesAsync(`ch_feat_${sec.slug}`)
       );
       if (!skip && (force || sec.items.length === 0)) {
         tasks.push(this.loadSingleChannel(sec, cookie));

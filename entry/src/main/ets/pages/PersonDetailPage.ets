@@ -14,6 +14,8 @@ import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { PersonDetailViewModel } from '../viewmodel/PersonDetailViewModel';
 import { BgmSectionLoading } from '../views/components/CommonComponents';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
+import { ImageViewer, ImageViewerItem } from '../views/components/ImageViewer';
+import { HtmlParser } from '../utils/HtmlParser';
 
 @Builder
 export function PersonDetailPageBuilder() {
@@ -30,6 +32,29 @@ struct PersonDetailPage {
   @Local personId: number = 0;
   @Local nameHint: string = '';
   @Local avatarHint: string = '';
+  @Local showHdViewer: boolean = false;
+
+  @Builder
+  private buildHdViewerModal() {
+    ImageViewer({
+      images: [this.buildAvatarViewerItem()],
+      initialIndex: 0,
+      onClose: () => {
+        this.showHdViewer = false;
+      }
+    })
+  }
+
+  private buildAvatarViewerItem(): ImageViewerItem {
+    const item: ImageViewerItem = {
+      previewUrl: this.vm.detail.avatarUrl,
+      originalUrl: this.vm.detail.avatarLargeUrl.length > 0
+        ? this.vm.detail.avatarLargeUrl
+        : HtmlParser.toLargeImageUrl(this.vm.detail.avatarUrl),
+      title: this.vm.detail.name.length > 0 ? this.vm.detail.name : this.nameHint
+    };
+    return item;
+  }
 
   private careerLabel(code: string): string {
     if (code === 'seiyu') {
@@ -94,13 +119,20 @@ struct PersonDetailPage {
   @Builder
   private buildHeroCard() {
     Row({ space: 14 }) {
-      BgmNetworkImage({
-        imgUrl: this.vm.detail.avatarUrl,
-        imgWidth: 100,
-        imgHeight: 132,
-        imgRadius: DesignTokens.RADIUS_SM,
-        fallbackIcon: $r('sys.symbol.person_fill'),
-        fallbackIconSize: 28
+      Stack() {
+        BgmNetworkImage({
+          imgUrl: this.vm.detail.avatarUrl,
+          imgWidth: 100,
+          imgHeight: 132,
+          imgRadius: DesignTokens.RADIUS_SM,
+          fallbackIcon: $r('sys.symbol.person_fill'),
+          fallbackIconSize: 28
+        })
+      }
+      .onClick(() => {
+        if (this.vm.detail.avatarUrl.length > 0 || this.vm.detail.avatarLargeUrl.length > 0) {
+          this.showHdViewer = true;
+        }
       })
 
       Column({ space: 8 }) {
@@ -415,6 +447,9 @@ struct PersonDetailPage {
       }
     })
     .bindToScrollable([this.scroller])
+    .bindContentCover($$this.showHdViewer, this.buildHdViewerModal(), {
+      modalTransition: ModalTransition.ALPHA
+    })
     .withTheme({ enableThemeColorMode: true })
     .backgroundColor($r('app.color.bg_canvas'))
     .onReady((ctx: NavDestinationContext) => {

@@ -38,7 +38,7 @@ struct GroupDetailPage {
 
   private async loadData(slug: string): Promise<void> {
     this.groupSlug = slug;
-    const cached: GroupDetailData | null = BangumiRepository.loadCachedJson<GroupDetailData>(`group_detail_${slug}`);
+    const cached: GroupDetailData | null = await BangumiRepository.loadCachedJsonAsync<GroupDetailData>(`group_detail_${slug}`);
     if (cached !== null && (cached.name.length > 0 || cached.topics.length > 0)) {
       this.detail = cached;
     } else {

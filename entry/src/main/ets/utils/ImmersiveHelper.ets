@@ -310,16 +310,17 @@ export class ImmersiveHelper {
   }
 
   static pickImageUrl(large: string, common: string, medium: string, qualityMode: string): string {
-    const preferHigh: boolean = qualityMode === 'high' ||
+    // Non-viewer surfaces must never pick raw /l/ images: prefer common/medium tiers.
+    const preferClear: boolean = qualityMode === 'high' ||
       (qualityMode === 'auto' && ImmersiveHelper.isOnWifiOrUnmetered());
-    if (preferHigh) {
-      if (large.length > 0) {
-        return large;
-      }
+    if (preferClear) {
       if (common.length > 0) {
         return common;
       }
-      return medium;
+      if (medium.length > 0) {
+        return medium;
+      }
+      return large;
     }
     if (medium.length > 0) {
       return medium;

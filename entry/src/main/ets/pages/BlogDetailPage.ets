@@ -39,7 +39,7 @@ struct BlogDetailPage {
 
   private async loadData(id: string): Promise<void> {
     this.blogId = id;
-    const cached: BlogDetailData | null = BangumiRepository.loadCachedJson<BlogDetailData>(`blog_detail_${id}`);
+    const cached: BlogDetailData | null = await BangumiRepository.loadCachedJsonAsync<BlogDetailData>(`blog_detail_${id}`);
     if (cached !== null && (cached.content.length > 0 || cached.title.length > 0)) {
       this.detail = cached;
     } else {

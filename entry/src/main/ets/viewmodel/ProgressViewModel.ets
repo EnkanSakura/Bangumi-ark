@@ -229,8 +229,8 @@ export class ProgressViewModel {
     BangumiRepository.saveCachedJson<CachedProgressCard[]>(cacheKey, raw);
   }
 
-  private hydrateCloudCache(cacheKey: string): ProgressSubjectCardVM[] {
-    const cached: CachedProgressCard[] | null = BangumiRepository.loadCachedJson<CachedProgressCard[]>(cacheKey);
+  private async hydrateCloudCacheAsync(cacheKey: string): Promise<ProgressSubjectCardVM[]> {
+    const cached: CachedProgressCard[] | null = await BangumiRepository.loadCachedJsonAsync<CachedProgressCard[]>(cacheKey);
     if (cached === null || cached.length === 0) {
       return [];
     }
@@ -284,7 +284,7 @@ export class ProgressViewModel {
 
     if (!silent) {
       if (state.cards.length === 0) {
-        const cachedList: ProgressSubjectCardVM[] = this.hydrateCloudCache(cacheKey);
+        const cachedList: ProgressSubjectCardVM[] = await this.hydrateCloudCacheAsync(cacheKey);
         if (cachedList.length > 0) {
           state.cards = cachedList;
           state.isLoading = false;
@@ -370,7 +370,7 @@ export class ProgressViewModel {
       state.isLoading = true;
     }
 
-    const records: LocalTrackedRecord[] = BangumiRepository.loadLocalTracked();
+    const records: LocalTrackedRecord[] = await BangumiRepository.loadLocalTrackedAsync();
     const list: ProgressSubjectCardVM[] = [];
     for (let i: number = 0; i < records.length; i++) {
       const rec: LocalTrackedRecord = records[i];

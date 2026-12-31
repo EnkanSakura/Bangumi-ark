@@ -3,7 +3,9 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HttpClient } from '../utils/HttpClient';
+import { LocalDatabase } from '../utils/LocalDatabase';
 import { PreferencesStore } from '../utils/PreferencesStore';
+import { ProxyImageLoader } from '../utils/ProxyImageLoader';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 
@@ -37,11 +39,46 @@ export default class EntryAbility extends UIAbility {
       const err: BusinessError = error as BusinessError;
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'setColorMode failed: %{public}s', err.message ?? '');
     }
-    ResponseCacheStore.init(this.context.filesDir);
-    PreferencesStore.init(this.context).then(() => {
+    // Set cache directories synchronously, then initialize Preferences, RelationalStore, and disk caches asynchronously.
+    ResponseCacheStore.init(this.context.cacheDir, this.context.filesDir);
+    ProxyImageLoader.init(this.context.cacheDir);
+    PreferencesStore.init(this.context).then(async () => {
       session.restoreFromStorage();
       session.attachAbility(this.context, this.mainWindow);
+      await LocalDatabase.init(this.context);
+      if (LocalDatabase.hasMigratedLegacyData()) {
+        session.notifyProgressChanged();
+        session.settingsVersion = session.settingsVersion + 1;
+      }
     });
+  }
+
+  onBackground(): void {
+    hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onBackground');
+    ResponseCacheStore.flush().finally(() => {
+      ResponseCacheStore.clearMemoryCache();
+    });
+    ProxyImageLoader.releaseMemoryCache();
+  }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onMemoryLevel: %{public}d', level);
+    if (
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
+    ) {
+      ResponseCacheStore.clearMemoryCache();
+      ProxyImageLoader.releaseMemoryCache();
+    }
+    if (
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
+    ) {
+      ResponseCacheStore.scheduleDeferredEviction(100);
+      ProxyImageLoader.scheduleDeferredEviction(200);
+    }
   }
 
   onConfigurationUpdate(newConfig: Configuration): void {

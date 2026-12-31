@@ -20,7 +20,7 @@ export class ChannelViewModel {
       return;
     }
     const cacheKey: string = `channel_page_${resolved}`;
-    const cached: ChannelPageData | null = BangumiRepository.loadCachedJson<ChannelPageData>(cacheKey);
+    const cached: ChannelPageData | null = await BangumiRepository.loadCachedJsonAsync<ChannelPageData>(cacheKey);
     if (cached !== null && (cached.rank.length > 0 || cached.blogs.length > 0)) {
       this.data = cached;
     } else {

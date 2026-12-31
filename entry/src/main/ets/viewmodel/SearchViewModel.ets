@@ -48,8 +48,8 @@ export class SearchViewModel {
     return this.results.length < this.totalCount;
   }
 
-  init(): void {
-    this.history = BangumiRepository.loadSearchHistory();
+  async init(): Promise<void> {
+    this.history = await BangumiRepository.loadSearchHistoryAsync();
   }
 
   updateKeyword(value: string): void {

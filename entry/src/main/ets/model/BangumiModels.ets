@@ -472,6 +472,7 @@ export class CharacterDetailData {
   name: string = '';
   summary: string = '';
   avatarUrl: string = '';
+  avatarLargeUrl: string = '';
   gender: string = '';
   birthdayText: string = '';
   collectsCount: number = 0;
@@ -517,6 +518,7 @@ export class PersonDetailData {
   name: string = '';
   summary: string = '';
   avatarUrl: string = '';
+  avatarLargeUrl: string = '';
   careers: string[] = [];
   gender: string = '';
   birthdayText: string = '';

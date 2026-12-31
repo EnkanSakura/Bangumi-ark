@@ -95,7 +95,7 @@ export class TimelineViewModel {
   }
 
   async ensureLoaded(): Promise<void> {
-    this.refreshLocalSummary();
+    await this.refreshLocalSummary();
     const session: AppSessionStore = AppSessionStore.getInstance();
     const userKey: string = session.isLoggedIn ? session.currentUser.username : '';
     if (userKey !== this.lastLoggedInUser) {
@@ -136,10 +136,10 @@ export class TimelineViewModel {
 
   async refresh(statusIndex?: number): Promise<void> {
     const session: AppSessionStore = AppSessionStore.getInstance();
-    this.refreshLocalSummary();
+    await this.refreshLocalSummary();
     if (!session.isLoggedIn || session.currentUser.username.length === 0) {
       this.isRefreshingLocal = true;
-      this.refreshLocalSummary();
+      await this.refreshLocalSummary();
       this.isRefreshingLocal = false;
       return;
     }
@@ -150,8 +150,8 @@ export class TimelineViewModel {
     st.isRefreshing = false;
   }
 
-  refreshLocalSummary(): void {
-    const localList: LocalTrackedRecord[] = BangumiRepository.loadLocalTracked();
+  async refreshLocalSummary(): Promise<void> {
+    const localList: LocalTrackedRecord[] = await BangumiRepository.loadLocalTrackedAsync();
     this.localTrackedRecords = localList;
     this.localTrackedCount = localList.length;
     let totalEp: number = 0;
@@ -188,7 +188,7 @@ export class TimelineViewModel {
   async loadMineCollections(silent: boolean): Promise<void> {
     const session: AppSessionStore = AppSessionStore.getInstance();
     this.lastMineVersion = session.progressVersion;
-    this.refreshLocalSummary();
+    await this.refreshLocalSummary();
     if (!session.isLoggedIn || session.currentUser.username.length === 0) {
       this.resetFeedStates();
       return;
@@ -209,7 +209,7 @@ export class TimelineViewModel {
 
     if (!silent) {
       if (state.items.length === 0) {
-        const cached: UserCollectionItem[] | null = BangumiRepository.loadCachedJson<UserCollectionItem[]>(cacheKey);
+        const cached: UserCollectionItem[] | null = await BangumiRepository.loadCachedJsonAsync<UserCollectionItem[]>(cacheKey);
         if (cached !== null && cached.length > 0) {
           state.items = this.hydrateCollections(cached);
           state.isLoading = false;

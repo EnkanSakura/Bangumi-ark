@@ -33,11 +33,25 @@ import {
 import { HtmlParser } from '../main/ets/utils/HtmlParser';
 import { HttpClient } from '../main/ets/utils/HttpClient';
 import { ImmersiveHelper, ScrollHideDetector } from '../main/ets/utils/ImmersiveHelper';
-import { ResponseCacheStore } from '../main/ets/utils/ResponseCacheStore';
+import { CacheMetaRecord } from '../main/ets/utils/LocalDatabase';
+import { ProxyImageLoader } from '../main/ets/utils/ProxyImageLoader';
+import {
+  RESP_CACHE_MAX_MEMORY_ENTRIES,
+  ResponseCacheStore
+} from '../main/ets/utils/ResponseCacheStore';
 import { TimeFormatHelper } from '../main/ets/utils/TimeFormatHelper';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../main/ets/utils/LongTakeTransition';
 import { BackupCodec, BackupPayload } from '../main/ets/utils/WebDavSyncService';
 import { AppSessionStore } from '../main/ets/viewmodel/AppSessionStore';
+import {
+  ImageViewerItem,
+  clampViewerIndex,
+  clampViewerOffset,
+  computeDoubleTapTransform,
+  formatViewerBytesLabel,
+  formatViewerCounter,
+  hasDistinctOriginalUrl
+} from '../main/ets/views/components/ImageViewer';
 import { SubjectDetailViewModel } from '../main/ets/viewmodel/SubjectDetailViewModel';
 
 export default function bangumiUnitTest() {
@@ -413,7 +427,10 @@ export default function bangumiUnitTest() {
       expect(cat.subjects.length).assertEqual(1);
       expect(cat.subjects[0].id).assertEqual(1234);
 
-      expect(ResponseCacheStore.sanitizeKey('tag_sub_anime/科幻:test')).assertEqual('tag_sub_anime____test');
+      const sanitizedKey: string = ResponseCacheStore.sanitizeKey('tag_sub_anime/科幻:test');
+      const expectedHash: string = ResponseCacheStore.hashHex8('tag_sub_anime/科幻:test');
+      expect(sanitizedKey).assertEqual(`tag_sub_anime____test_${expectedHash}`);
+      expect(ResponseCacheStore.sanitizeKey('discover_calendar')).assertEqual('discover_calendar');
 
       const detector: ScrollHideDetector = new ScrollHideDetector();
       let lastHidden: boolean = false;
@@ -727,7 +744,7 @@ export default function bangumiUnitTest() {
       expect(page.hasMore).assertTrue();
 
       expect(page.items[0].eventKind).assertEqual('blog');
-      expect(page.items[0].userAvatar).assertEqual('https://lain.bgm.tv/pic/user/l/blog.jpg');
+      expect(page.items[0].userAvatar).assertEqual('https://lain.bgm.tv/pic/user/m/blog.jpg');
       expect(page.items[0].blogId).assertEqual(385085);
       expect(page.items[0].blogTitle).assertEqual('木头风纪委员');
       expect(page.items[0].commentQuote).assertEqual('日志摘要文字');
@@ -746,7 +763,7 @@ export default function bangumiUnitTest() {
       expect(page.items[3].userName).assertEqual('野原橘子');
       expect(page.items[3].targetUserId).assertEqual('evergarden666');
       expect(page.items[3].targetUserName).assertEqual('永恒花园');
-      expect(page.items[3].eventImage).assertEqual('https://lain.bgm.tv/pic/user/l/805845.jpg');
+      expect(page.items[3].eventImage).assertEqual('https://lain.bgm.tv/pic/user/m/805845.jpg');
 
       expect(page.items[4].eventKind).assertEqual('group');
       expect(page.items[4].groupSlug).assertEqual('dev');
@@ -761,7 +778,7 @@ export default function bangumiUnitTest() {
       expect(page.items[6].eventKind).assertEqual('wiki');
       expect(page.items[6].subjectId).assertEqual(742656);
       expect(page.items[6].topicId === undefined).assertTrue();
-      expect(page.items[6].subjectCover).assertEqual('https://lain.bgm.tv/r/200/pic/cover/l/742656.jpg');
+      expect(page.items[6].subjectCover).assertEqual('https://lain.bgm.tv/pic/cover/c/742656.jpg');
 
       expect(page.items[7].eventKind).assertEqual('say');
       expect(page.items[7].actionText).assertEqual('吐槽');
@@ -806,7 +823,7 @@ export default function bangumiUnitTest() {
       expect(selfPage.items.length).assertEqual(2);
       expect(selfPage.hasMore).assertTrue();
       expect(selfPage.items[0].userName).assertEqual('Sai');
-      expect(selfPage.items[0].userAvatar).assertEqual('https://lain.bgm.tv/pic/user/l/sai.jpg');
+      expect(selfPage.items[0].userAvatar).assertEqual('https://lain.bgm.tv/pic/user/m/sai.jpg');
       expect(selfPage.items[0].eventKind).assertEqual('relation');
       expect(selfPage.items[0].targetUserId).assertEqual('py');
       expect(selfPage.items[0].targetUserName).assertEqual('束雨出云');
@@ -869,9 +886,9 @@ export default function bangumiUnitTest() {
       const relTargets: TimelineTargetItem[] = multiItems[2].targets ?? [];
       expect(relTargets.length).assertEqual(2);
       expect(relTargets[0].slug).assertEqual('flyfly');
-      expect(relTargets[0].image).assertEqual('https://lain.bgm.tv/pic/user/l/1031952.jpg');
+      expect(relTargets[0].image).assertEqual('https://lain.bgm.tv/pic/user/m/1031952.jpg');
       expect(relTargets[1].slug).assertEqual('646645');
-      expect(relTargets[1].image).assertEqual('https://lain.bgm.tv/pic/user/l/646645.jpg');
+      expect(relTargets[1].image).assertEqual('https://lain.bgm.tv/pic/user/m/646645.jpg');
     });
 
     it('sessionResponsiveBreakpointsSheetAndCutoutHelpersWork', 0, () => {
@@ -985,6 +1002,176 @@ export default function bangumiUnitTest() {
       expect(LongTakeTransitionManager.hasViewportChangedSignificantly(940, 665, 459, 672)).assertTrue();
       expect(LongTakeTransitionManager.hasViewportChangedSignificantly(365, 809, 809, 365)).assertTrue();
       expect(LongTakeTransitionManager.hasViewportChangedSignificantly(undefined, undefined, 459, 672)).assertFalse();
+    });
+
+    it('cacheStorageLruHashEvictionAndRefCountWork', 0, async () => {
+      ResponseCacheStore.resetForTests();
+
+      // A1 hash collision resistance for keys exceeding 96 chars with identical prefix
+      const sharedPrefix: string = 'subject_detail_long_prefix_0123456789_0123456789_0123456789_0123456789_0123456789_0123456789';
+      const keyA: string = ResponseCacheStore.sanitizeKey(`${sharedPrefix}_alpha`);
+      const keyB: string = ResponseCacheStore.sanitizeKey(`${sharedPrefix}_beta`);
+      expect(keyA !== keyB).assertTrue();
+      expect(keyA.length <= 96).assertTrue();
+      expect(keyB.length <= 96).assertTrue();
+
+      // Bounded memory LRU enforces entry cap and read-your-writes before flush
+      for (let i: number = 0; i < RESP_CACHE_MAX_MEMORY_ENTRIES + 15; i++) {
+        ResponseCacheStore.setText(`lru_item_${i}`, `payload_${i}`);
+      }
+      expect(ResponseCacheStore.getMemoryEntryCount()).assertEqual(RESP_CACHE_MAX_MEMORY_ENTRIES);
+      const latestVal: string = await ResponseCacheStore.getTextAsync(`lru_item_${RESP_CACHE_MAX_MEMORY_ENTRIES + 14}`);
+      expect(latestVal).assertEqual(`payload_${RESP_CACHE_MAX_MEMORY_ENTRIES + 14}`);
+      ResponseCacheStore.clearMemoryCache();
+      expect(ResponseCacheStore.getMemoryEntryCount()).assertEqual(0);
+      expect(ResponseCacheStore.getMemoryTotalChars()).assertEqual(0);
+
+      // clearAll resets pending writes so cleared entries do not resurrect on read
+      ResponseCacheStore.setText('race_key', '{"ok":true}');
+      await ResponseCacheStore.clearAll();
+      const afterClear: string = await ResponseCacheStore.getTextAsync('race_key');
+      expect(afterClear).assertEqual('');
+
+      // C3 eviction selector: expired first, then least-recently-accessed until count & bytes fit
+      const nowMs: number = 1000000000;
+      const metas: CacheMetaRecord[] = [
+        new CacheMetaRecord('expired_k', 'expired_k.json', 100, nowMs - 2000, nowMs - 2000),
+        new CacheMetaRecord('oldest_k', 'oldest_k.json', 400, nowMs - 100, nowMs - 500),
+        new CacheMetaRecord('middle_k', 'middle_k.json', 400, nowMs - 100, nowMs - 300),
+        new CacheMetaRecord('newest_k', 'newest_k.json', 400, nowMs - 100, nowMs - 100)
+      ];
+      const evicted: string[] = ResponseCacheStore.selectKeysToEvict(metas, nowMs, 2, 850, 1000);
+      expect(evicted.length).assertEqual(2);
+      expect(evicted[0]).assertEqual('expired_k');
+      expect(evicted[1]).assertEqual('oldest_k');
+
+      // Byte cap eviction even when count fits
+      const byteEvicted: string[] = ResponseCacheStore.selectKeysToEvict(metas.slice(1), nowMs, 10, 800, 0);
+      expect(byteEvicted.length).assertEqual(1);
+      expect(byteEvicted[0]).assertEqual('oldest_k');
+
+      // ProxyImageLoader disk filename determinism and ref-count lifecycle
+      const imgUrl: string = 'https://lain.bgm.tv/pic/cover/l/12/34/5678.jpg';
+      const diskName: string = ProxyImageLoader.diskFileNameForUrl(imgUrl);
+      expect(diskName.endsWith('.img')).assertTrue();
+      expect(ProxyImageLoader.diskFileNameForUrl(imgUrl)).assertEqual(diskName);
+      expect(ProxyImageLoader.getRefCount(imgUrl)).assertEqual(0);
+      ProxyImageLoader.acquire(imgUrl);
+      ProxyImageLoader.acquire(imgUrl);
+      expect(ProxyImageLoader.getRefCount(imgUrl)).assertEqual(2);
+      ProxyImageLoader.releaseRef(imgUrl);
+      expect(ProxyImageLoader.getRefCount(imgUrl)).assertEqual(1);
+      ProxyImageLoader.releaseRef(imgUrl);
+      expect(ProxyImageLoader.getRefCount(imgUrl)).assertEqual(0);
+
+      ResponseCacheStore.resetForTests();
+    });
+
+    it('nonLargeImagePolicyAndDownsamplingWork', 0, () => {
+      // Non-viewer URL normalization strips /l/ and /r/{n}/.../l/
+      expect(HtmlParser.normalizeImageUrl('https://lain.bgm.tv/pic/cover/l/ab/cd/123.jpg'))
+        .assertEqual('https://lain.bgm.tv/pic/cover/c/ab/cd/123.jpg');
+      expect(HtmlParser.normalizeImageUrl('https://lain.bgm.tv/r/400/pic/cover/l/ab/cd/123.jpg'))
+        .assertEqual('https://lain.bgm.tv/pic/cover/c/ab/cd/123.jpg');
+      expect(HtmlParser.normalizeImageUrl('https://lain.bgm.tv/pic/crt/l/ab/cd/1.jpg'))
+        .assertEqual('https://lain.bgm.tv/pic/crt/m/ab/cd/1.jpg');
+      expect(HtmlParser.normalizeImageUrl('https://lain.bgm.tv/pic/user/l/000/12.jpg'))
+        .assertEqual('https://lain.bgm.tv/pic/user/m/000/12.jpg');
+
+      // Explicit allowLarge / toLargeImageUrl only for detail HD viewer
+      expect(HtmlParser.normalizeImageUrl('https://lain.bgm.tv/pic/cover/l/ab/cd/123.jpg', 'https://bgm.tv', true))
+        .assertEqual('https://lain.bgm.tv/pic/cover/l/ab/cd/123.jpg');
+      expect(HtmlParser.toLargeImageUrl('https://lain.bgm.tv/pic/cover/c/ab/cd/123.jpg'))
+        .assertEqual('https://lain.bgm.tv/pic/cover/l/ab/cd/123.jpg');
+      expect(HtmlParser.toLargeImageUrl('https://lain.bgm.tv/pic/crt/m/ab/cd/1.jpg'))
+        .assertEqual('https://lain.bgm.tv/pic/crt/l/ab/cd/1.jpg');
+
+      // External non-lain URLs remain untouched
+      expect(HtmlParser.normalizeImageUrl('https://example.com/pic/cover/l/demo.jpg'))
+        .assertEqual('https://example.com/pic/cover/l/demo.jpg');
+
+      // pickImageUrl never picks /l/ even in high quality mode when common/medium exist
+      expect(ImmersiveHelper.pickImageUrl(
+        'https://lain.bgm.tv/pic/cover/l/1.jpg',
+        'https://lain.bgm.tv/pic/cover/c/1.jpg',
+        'https://lain.bgm.tv/pic/cover/m/1.jpg',
+        'high'
+      )).assertEqual('https://lain.bgm.tv/pic/cover/c/1.jpg');
+      expect(ImmersiveHelper.pickImageUrl(
+        'https://lain.bgm.tv/pic/cover/l/1.jpg',
+        'https://lain.bgm.tv/pic/cover/c/1.jpg',
+        'https://lain.bgm.tv/pic/cover/m/1.jpg',
+        'medium'
+      )).assertEqual('https://lain.bgm.tv/pic/cover/m/1.jpg');
+
+      // Downsampling preserves aspect ratio and never upscales
+      const down = ProxyImageLoader.computeDesiredSize(2000, 3000, 600);
+      expect(down !== null).assertTrue();
+      if (down !== null) {
+        expect(down.height).assertEqual(600);
+        expect(down.width).assertEqual(400);
+      }
+      expect(ProxyImageLoader.computeDesiredSize(300, 450, 600)).assertNull();
+      expect(ProxyImageLoader.computeDesiredSize(2000, 3000, 0)).assertNull();
+    });
+
+    it('imageViewerHelpersWork', 0, () => {
+      // Index clamping & counter formatting
+      expect(clampViewerIndex(-2, 3)).assertEqual(0);
+      expect(clampViewerIndex(1, 3)).assertEqual(1);
+      expect(clampViewerIndex(9, 3)).assertEqual(2);
+      expect(clampViewerIndex(2, 0)).assertEqual(0);
+      expect(formatViewerCounter(0, 0)).assertEqual('0/0');
+      expect(formatViewerCounter(0, 1)).assertEqual('1/1');
+      expect(formatViewerCounter(1, 5)).assertEqual('2/5');
+      expect(formatViewerCounter(9, 3)).assertEqual('3/3');
+
+      // Distinct original detection
+      const sameItem: ImageViewerItem = {
+        previewUrl: 'https://lain.bgm.tv/pic/cover/c/1.jpg',
+        originalUrl: 'https://lain.bgm.tv/pic/cover/c/1.jpg'
+      };
+      const noOrigItem: ImageViewerItem = {
+        previewUrl: 'https://lain.bgm.tv/pic/cover/c/1.jpg'
+      };
+      const distinctItem: ImageViewerItem = {
+        previewUrl: 'https://lain.bgm.tv/pic/cover/c/1.jpg',
+        originalUrl: 'https://lain.bgm.tv/pic/cover/l/1.jpg'
+      };
+      expect(hasDistinctOriginalUrl(undefined)).assertFalse();
+      expect(hasDistinctOriginalUrl(sameItem)).assertFalse();
+      expect(hasDistinctOriginalUrl(noOrigItem)).assertFalse();
+      expect(hasDistinctOriginalUrl(distinctItem)).assertTrue();
+
+      // Offset clamping & double-tap focal zoom
+      expect(clampViewerOffset(120, 400, 1)).assertEqual(0);
+      expect(clampViewerOffset(300, 400, 2)).assertEqual(200);
+      expect(clampViewerOffset(-300, 400, 2)).assertEqual(-200);
+
+      const centerZoom = computeDoubleTapTransform(1, 200, 400, 400, 800, 2);
+      expect(centerZoom.scale).assertEqual(2);
+      expect(centerZoom.offsetX).assertEqual(0);
+      expect(centerZoom.offsetY).assertEqual(0);
+
+      const leftEdgeZoom = computeDoubleTapTransform(1, 0, 400, 400, 800, 2);
+      expect(leftEdgeZoom.scale).assertEqual(2);
+      expect(leftEdgeZoom.offsetX).assertEqual(200);
+      expect(leftEdgeZoom.offsetY).assertEqual(0);
+
+      const rightEdgeZoom = computeDoubleTapTransform(1, 400, 800, 400, 800, 2);
+      expect(rightEdgeZoom.scale).assertEqual(2);
+      expect(rightEdgeZoom.offsetX).assertEqual(-200);
+      expect(rightEdgeZoom.offsetY).assertEqual(-400);
+
+      const resetZoom = computeDoubleTapTransform(2, 100, 100, 400, 800, 2);
+      expect(resetZoom.scale).assertEqual(1);
+      expect(resetZoom.offsetX).assertEqual(0);
+      expect(resetZoom.offsetY).assertEqual(0);
+
+      // Size label formatting
+      expect(formatViewerBytesLabel(0)).assertEqual('原图');
+      expect(formatViewerBytesLabel(112919)).assertEqual('原图 110 KB');
+      expect(formatViewerBytesLabel(2 * 1024 * 1024)).assertEqual('原图 2.0 MB');
     });
   });
 }

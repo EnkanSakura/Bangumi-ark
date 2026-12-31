@@ -46,7 +46,7 @@ struct YearbookPage {
   private async loadData(isRefresh: boolean = false): Promise<void> {
     const cacheKey: string = `yearbook_${this.selectedYear}`;
     if (!isRefresh) {
-      const cached: YearbookSection[] | null = BangumiRepository.loadCachedJson<YearbookSection[]>(cacheKey);
+      const cached: YearbookSection[] | null = await BangumiRepository.loadCachedJsonAsync<YearbookSection[]>(cacheKey);
       if (cached !== null && cached.length > 0) {
         this.sections = cached;
       } else {

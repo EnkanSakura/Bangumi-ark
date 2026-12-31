@@ -42,7 +42,7 @@ struct CatalogListPage {
   private async loadData(isRefresh: boolean = false): Promise<void> {
     const cacheKey: string = `catalog_list_${this.orderBy}`;
     if (!isRefresh) {
-      const cached: CatalogItem[] | null = BangumiRepository.loadCachedJson<CatalogItem[]>(cacheKey);
+      const cached: CatalogItem[] | null = await BangumiRepository.loadCachedJsonAsync<CatalogItem[]>(cacheKey);
       if (cached !== null && cached.length > 0) {
         this.items = cached;
       } else {

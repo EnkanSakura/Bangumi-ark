@@ -2,9 +2,10 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { ColorMetrics, CustomTheme, ThemeControl, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { UserProfile } from '../model/BangumiModels';
+import { LocalTrackedRecord, UserProfile } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
 import { AppSettings, WebDavConfig } from '../model/AppSettings';
+import { LocalDatabase } from '../utils/LocalDatabase';
 import { PreferencesStore, PrefKeys } from '../utils/PreferencesStore';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
 import { HttpClient } from '../utils/HttpClient';
@@ -393,28 +394,22 @@ export class AppSessionStore {
     await PreferencesStore.putString(PrefKeys.LAST_TAB_INDEX, `${index}`);
   }
 
-  getSearchHistoryCount(): number {
-    const raw: string = PreferencesStore.getString(PrefKeys.SEARCH_HISTORY, '[]');
-    try {
-      const arr: string[] = JSON.parse(raw) as string[];
-      return Array.isArray(arr) ? arr.length : 0;
-    } catch (e) {
-      return 0;
-    }
+  async getSearchHistoryCountAsync(): Promise<number> {
+    return await LocalDatabase.getSearchHistoryCount();
   }
 
   exportSettingsOnlyJson(): string {
     return BackupCodec.buildSettingsOnlyJson(this.settings);
   }
 
-  clearImageCache(): void {
-    ProxyImageLoader.clearCache();
+  async clearImageCacheAsync(): Promise<void> {
+    await ProxyImageLoader.clearCache();
     this.settingsVersion = this.settingsVersion + 1;
   }
 
-  clearApiJsonCache(): void {
+  async clearApiJsonCacheAsync(): Promise<void> {
     HttpClient.resetApiCacheCount();
-    ResponseCacheStore.clearAll();
+    await ResponseCacheStore.clearAll();
     this.settingsVersion = this.settingsVersion + 1;
   }
 
@@ -427,10 +422,14 @@ export class AppSessionStore {
     await PreferencesStore.putString(PrefKeys.WEBDAV_CONFIG, cfg.toJson());
   }
 
-  exportBackupJson(): string {
-    const localTracked: string = PreferencesStore.getString(PrefKeys.LOCAL_TRACKED, '[]');
-    const searchHistory: string = PreferencesStore.getString(PrefKeys.SEARCH_HISTORY, '[]');
-    return BackupCodec.buildBackupJson(this.settings, localTracked, searchHistory);
+  async exportBackupJsonAsync(): Promise<string> {
+    const localTrackedList = await BangumiRepository.loadLocalTrackedAsync();
+    const searchHistoryList = await BangumiRepository.loadSearchHistoryAsync();
+    return BackupCodec.buildBackupJson(
+      this.settings,
+      JSON.stringify(localTrackedList),
+      JSON.stringify(searchHistoryList)
+    );
   }
 
   async importBackupJson(rawJson: string): Promise<string> {
@@ -443,24 +442,40 @@ export class AppSessionStore {
       await this.saveSettings();
     }
     if (payload.localTracked !== undefined && payload.localTracked.length > 0) {
-      await PreferencesStore.putString(PrefKeys.LOCAL_TRACKED, payload.localTracked);
-      this.notifyProgressChanged();
+      try {
+        const parsedTracked: LocalTrackedRecord[] = JSON.parse(payload.localTracked) as LocalTrackedRecord[];
+        if (Array.isArray(parsedTracked)) {
+          await LocalDatabase.replaceAllLocalTracked(parsedTracked);
+          this.notifyProgressChanged();
+        }
+      } catch (e) {
+        return '备份中的本地追番数据格式无效';
+      }
     }
     if (payload.searchHistory !== undefined && payload.searchHistory.length > 0) {
-      await PreferencesStore.putString(PrefKeys.SEARCH_HISTORY, payload.searchHistory);
+      try {
+        const parsedHistory: string[] = JSON.parse(payload.searchHistory) as string[];
+        if (Array.isArray(parsedHistory)) {
+          await LocalDatabase.replaceAllSearchHistory(parsedHistory);
+        }
+      } catch (e) {
+        return '备份中的搜索历史数据格式无效';
+      }
     }
     return '';
   }
 
   async clearSearchHistory(): Promise<void> {
-    await PreferencesStore.remove(PrefKeys.SEARCH_HISTORY);
+    await LocalDatabase.clearSearchHistory();
     this.settingsVersion = this.settingsVersion + 1;
   }
 
-  clearAllCaches(): void {
-    ProxyImageLoader.clearCache();
+  async clearAllCachesAsync(): Promise<void> {
     HttpClient.resetApiCacheCount();
-    ResponseCacheStore.clearAll();
+    await Promise.all([
+      ProxyImageLoader.clearCache(),
+      ResponseCacheStore.clearAll()
+    ]);
     this.settingsVersion = this.settingsVersion + 1;
   }
 
@@ -473,9 +488,14 @@ export class AppSessionStore {
   async clearAllPersonalData(): Promise<void> {
     await this.logout();
     await this.clearWebCookie();
-    await PreferencesStore.remove(PrefKeys.LOCAL_TRACKED);
-    await PreferencesStore.remove(PrefKeys.SEARCH_HISTORY);
-    ProxyImageLoader.clearCache();
+    await Promise.all([
+      LocalDatabase.clearLocalTracked(),
+      LocalDatabase.clearSearchHistory(),
+      ProxyImageLoader.clearCache(),
+      ResponseCacheStore.clearAll(),
+      PreferencesStore.remove(PrefKeys.LOCAL_TRACKED),
+      PreferencesStore.remove(PrefKeys.SEARCH_HISTORY)
+    ]);
     HttpClient.resetApiCacheCount();
     this.notifyProgressChanged();
     this.settingsVersion = this.settingsVersion + 1;

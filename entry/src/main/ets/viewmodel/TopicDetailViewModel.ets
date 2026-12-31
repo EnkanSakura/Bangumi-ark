@@ -10,7 +10,7 @@ export class TopicDetailViewModel {
   async load(topicType: string, topicId: string, titleHint: string, sourceHint: string, webUrl: string): Promise<void> {
     this.errorMessage = '';
     const cacheKey: string = `topic_detail_${topicType}_${topicId}`;
-    const cached: TopicDetailData | null = BangumiRepository.loadCachedJson<TopicDetailData>(cacheKey);
+    const cached: TopicDetailData | null = await BangumiRepository.loadCachedJsonAsync<TopicDetailData>(cacheKey);
     if (cached !== null && ((cached.content ?? '').length > 0 || (cached.replies ?? []).length > 0)) {
       this.detail = cached;
       if (this.detail.title.length === 0) {
