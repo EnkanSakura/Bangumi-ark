@@ -1,0 +1,178 @@
+name: Build Unsigned HAP
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Unsigned Release HAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect HarmonyOS CI toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "DEVECO_SDK_HOME=${DEVECO_SDK_HOME:-<unset>}"
+          echo "HOS_SDK_HOME=${HOS_SDK_HOME:-<unset>}"
+          node -v
+          java -version
+          ohpm -v
+          hvigorw -v
+
+      - name: Strip signing config from workspace build-profile.json5
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'EOF'
+          const fs = require('fs');
+          const filePath = 'build-profile.json5';
+          const raw = fs.readFileSync(filePath, 'utf8');
+
+          function stripCommentsAndStrings(input) {
+            let out = '';
+            let i = 0;
+            while (i < input.length) {
+              const ch = input[i];
+              const next = input[i + 1];
+              if (ch === '/' && next === '/') {
+                i += 2;
+                while (i < input.length && input[i] !== '\n') i++;
+                continue;
+              }
+              if (ch === '/' && next === '*') {
+                i += 2;
+                while (i < input.length && !(input[i] === '*' && input[i + 1] === '/')) i++;
+                i += 2;
+                continue;
+              }
+              if (ch === '"' || ch === "'") {
+                const quote = ch;
+                let str = '"';
+                i++;
+                while (i < input.length) {
+                  const c = input[i];
+                  if (c === '\\') {
+                    const esc = input[i + 1] ?? '';
+                    if (quote === "'" && esc === "'") {
+                      str += "'";
+                    } else if (quote === "'" && esc === '"') {
+                      str += '\\"';
+                    } else {
+                      str += '\\' + esc;
+                    }
+                    i += 2;
+                    continue;
+                  }
+                  if (c === quote) {
+                    i++;
+                    break;
+                  }
+                  if (quote === "'" && c === '"') {
+                    str += '\\"';
+                  } else {
+                    str += c;
+                  }
+                  i++;
+                }
+                str += '"';
+                out += str;
+                continue;
+              }
+              out += ch;
+              i++;
+            }
+            return out;
+          }
+
+          function normalizeJson5(input) {
+            const noComments = stripCommentsAndStrings(input.replace(/^\uFEFF/, ''));
+            // Quote unquoted identifier keys only when outside strings.
+            const keySafe = noComments.replace(
+              /"(?:\\.|[^"\\])*"|([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)(\s*:)/g,
+              (match, prefix, key, suffix) => (prefix ? `${prefix}"${key}"${suffix}` : match)
+            );
+            // Strip trailing commas only when outside strings.
+            return keySafe.replace(
+              /"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,
+              (match, tail) => (tail ? tail : match)
+            );
+          }
+
+          const profile = JSON.parse(normalizeJson5(raw));
+          if (!profile.app || typeof profile.app !== 'object') {
+            throw new Error('Unexpected build-profile.json5: missing "app" object');
+          }
+          profile.app.signingConfigs = [];
+          if (Array.isArray(profile.app.products)) {
+            for (const product of profile.app.products) {
+              if (product && typeof product === 'object') {
+                delete product.signingConfig;
+              }
+            }
+          }
+          fs.writeFileSync(filePath, JSON.stringify(profile, null, 2) + '\n', 'utf8');
+          console.log('[ci] Stripped signing config from workspace build-profile.json5');
+          EOF
+
+      - name: Install OHPM dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          ohpm install --all
+
+      - name: Build unsigned release HAP
+        shell: bash
+        run: |
+          set -euo pipefail
+          hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon --stacktrace
+
+      - name: Verify unsigned HAP and write summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t HAPS < <(find entry/build/default/outputs/default -maxdepth 1 -type f -name '*-unsigned.hap' | sort)
+          if [ "${#HAPS[@]}" -eq 0 ]; then
+            echo "::error::No unsigned .hap artifact found under entry/build/default/outputs/default"
+            find entry/build -maxdepth 5 -ls || true
+            exit 1
+          fi
+          {
+            echo "### Unsigned HAP Artifacts"
+            echo ""
+            echo "| File | Size (bytes) | SHA-256 |"
+            echo "| --- | ---: | --- |"
+            for f in "${HAPS[@]}"; do
+              size=$(stat -c%s "$f")
+              sha=$(sha256sum "$f" | awk '{print $1}')
+              echo "| \`$(basename "$f")\` | ${size} | \`${sha}\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bangumi-ark-unsigned-hap
+          path: entry/build/default/outputs/default/*-unsigned.hap
+          if-no-files-found: error
+          retention-days: 30
