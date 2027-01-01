@@ -1060,10 +1060,15 @@ export class BangumiRepository {
     return new RepoResponse<RakuenTopicItem[]>(true, items);
   }
 
-  static async fetchTopicDetail(topicType: string, topicId: string): Promise<RepoResponse<TopicDetailData | null>> {
+  static async fetchTopicDetail(
+    topicType: string,
+    topicId: string,
+    webCookie?: string
+  ): Promise<RepoResponse<TopicDetailData | null>> {
     const webBase: string = BangumiRepository.currentWebBase();
     const url: string = `${webBase}/rakuen/topic/${encodeURIComponent(topicType)}/${encodeURIComponent(topicId)}`;
-    const res: HttpResult = await HttpClient.getHtml(url);
+    const cookie: string = webCookie !== undefined ? webCookie : PreferencesStore.getString(PrefKeys.WEB_COOKIE, '');
+    const res: HttpResult = await HttpClient.getHtml(url, cookie);
     if (!res.ok) {
       return new RepoResponse<TopicDetailData | null>(false, null, res.errorMessage);
     }
@@ -1495,14 +1500,15 @@ export class BangumiRepository {
     return new RepoResponse<CatalogDetailData | null>(true, parsed);
   }
 
-  static async fetchBlogDetail(blogId: string): Promise<RepoResponse<BlogDetailData | null>> {
+  static async fetchBlogDetail(blogId: string, webCookie?: string): Promise<RepoResponse<BlogDetailData | null>> {
     const webBase: string = BangumiRepository.currentWebBase();
-    const res: HttpResult = await HttpClient.getHtml(`${webBase}/blog/${encodeURIComponent(blogId)}`);
+    const cookie: string = webCookie !== undefined ? webCookie : PreferencesStore.getString(PrefKeys.WEB_COOKIE, '');
+    const res: HttpResult = await HttpClient.getHtml(`${webBase}/blog/${encodeURIComponent(blogId)}`, cookie);
     if (!res.ok) {
       return new RepoResponse<BlogDetailData | null>(false, null, res.errorMessage);
     }
     const detail: BlogDetailData = HtmlParser.parseBlogDetail(res.body, blogId, webBase);
-    if (detail.content.length > 0 || detail.title.length > 0) {
+    if (detail.content.length > 0 || (detail.contentHtml ?? '').length > 0 || detail.title.length > 0) {
       ResponseCacheStore.setText(`blog_detail_${blogId}`, JSON.stringify(detail));
     }
     return new RepoResponse<BlogDetailData | null>(true, detail);

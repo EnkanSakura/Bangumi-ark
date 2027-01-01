@@ -15,6 +15,7 @@ import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { CacheMetaStats } from '../utils/LocalDatabase';
 import { OriginalImageCache } from '../utils/OriginalImageCache';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
+import { QuietStartCheckOutcome, QuietStartUpdateService } from '../utils/QuietStartUpdateService';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { SyncActionResult, WebDavSyncService } from '../utils/WebDavSyncService';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
@@ -253,9 +254,16 @@ struct SettingsPage {
   @Local apiPingOk: boolean = false;
   @Local webPingText: string = '';
   @Local webPingOk: boolean = false;
+  @Local isCheckingUpdate: boolean = false;
+  @Local updateCheckStatusText: string = '';
+  @Local updateCheckIsAccent: boolean = false;
 
   aboutToAppear(): void {
     this.syncDraftsFromStore();
+  }
+
+  aboutToDisappear(): void {
+    QuietStartUpdateService.cancelManual();
   }
 
   private syncDraftsFromStore(): void {
@@ -369,6 +377,9 @@ struct SettingsPage {
     }
     if (this.activeSheetKey === 'danger') {
       return '清除本地个人数据';
+    }
+    if (this.activeSheetKey === 'about') {
+      return '关于 BangumiArk';
     }
     return '应用设置';
   }
@@ -2940,6 +2951,8 @@ struct SettingsPage {
             this.buildSyncSheetBody()
           } else if (this.activeSheetKey === 'danger') {
             this.buildDangerSheetBody()
+          } else if (this.activeSheetKey === 'about') {
+            this.buildAboutSheetBody()
           }
         }
         .width('100%')
@@ -2965,6 +2978,350 @@ struct SettingsPage {
     })
   }
 
+  private buildDiagnosticText(): string {
+    const mode: string = this.session.settings.colorMode;
+    const proxyState: string = this.session.settings.proxyEnabled ? '已开启' : '未开启';
+    const tokenState: string = this.session.isLoggedIn ? '已绑定' : '未绑定';
+    const cookieState: string = this.session.hasWebCookie ? '已同步' : '未同步';
+    return [
+      `应用：BangumiArk v${HttpClient.getAppVersion()}`,
+      `包名：${ApiConstants.BUNDLE_NAME}`,
+      '系统基线：HarmonyOS API 26 (ArkUI V2 / UIDesignKit)',
+      `站点域名：${this.session.settings.siteDomain}`,
+      `外观模式：${mode} · 材质：${this.session.settings.materialStyle}`,
+      `自定义代理：${proxyState}`,
+      `Token 状态：${tokenState} · 网页 Cookie：${cookieState}`,
+      `轻启应用 ID：${ApiConstants.QUIETSTART_APP_ID} (${ApiConstants.QUIETSTART_CHANNEL})`,
+      `User-Agent：${HttpClient.getUserAgent()}`
+    ].join('\n');
+  }
+
+  private async runManualUpdateCheck(): Promise<void> {
+    if (this.isCheckingUpdate) {
+      return;
+    }
+    this.isCheckingUpdate = true;
+    this.updateCheckStatusText = '正在联系轻启商店检查新版本…';
+    this.updateCheckIsAccent = false;
+    const outcome: QuietStartCheckOutcome = await QuietStartUpdateService.checkManually(
+      this.getUIContext(),
+      this.session.accentStrongColor()
+    );
+    this.isCheckingUpdate = false;
+    if (outcome.status !== 'cancelled') {
+      this.updateCheckStatusText = outcome.message;
+      this.updateCheckIsAccent = outcome.status === 'update';
+    }
+  }
+
+  private async copyDiagnosticInfo(): Promise<void> {
+    const ok: boolean = await WebDavSyncService.copyTextToClipboard(this.buildDiagnosticText());
+    this.showToast(ok ? '已复制脱敏环境信息（不含凭据）' : '复制失败，请稍后重试');
+  }
+
+  @Builder
+  private buildAboutInfoRow(label: string, value: string) {
+    Column({ space: 2 }) {
+      Text(label)
+        .fontSize(11)
+        .fontColor($r('app.color.text_tertiary'))
+      Text(value)
+        .fontSize(13)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .copyOption(CopyOptions.InApp)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  private buildAboutLinkBlock(title: string, desc: string, buttonLabel: string, targetUrl: string) {
+    Column({ space: 8 }) {
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+        Text(desc)
+          .fontSize(12)
+          .fontColor($r('app.color.text_tertiary'))
+          .lineHeight(17)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      Button(buttonLabel, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+        .width('100%')
+        .height(38)
+        .fontSize(13)
+        .fontColor(this.session.accentStrongColor())
+        .onClick(() => {
+          this.session.openExternalUrl(targetUrl);
+        })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  private buildAboutBullet(text: string) {
+    Row({ space: 8 }) {
+      Text('•')
+        .fontSize(13)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.session.accentStrongColor())
+      Text(text)
+        .fontSize(13)
+        .fontColor($r('app.color.text_secondary'))
+        .lineHeight(19)
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+  }
+
+  @Builder
+  private buildAboutSheetBody() {
+    Column({ space: 14 }) {
+      // Brand header
+      Column({ space: 8 }) {
+        BgmAppIcon({ iconSize: 68, iconRadius: 18 })
+        Text('BangumiArk')
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        Text(`v${HttpClient.getAppVersion()}`)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.session.accentStrongColor())
+          .backgroundColor(this.session.accentSoftColor())
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          .borderRadius(DesignTokens.RADIUS_PILL)
+        Text('基于 HarmonyOS API 26 原生构建的 Bangumi 番组计划客户端，采用 ArkUI V2 与 UIDesignKit 沉浸光感设计。')
+          .fontSize(13)
+          .fontColor($r('app.color.text_secondary'))
+          .lineHeight(19)
+          .textAlign(TextAlign.Center)
+      }
+      .width('100%')
+      .padding({ top: 6, bottom: 6 })
+      .alignItems(HorizontalAlign.Center)
+
+      // Version update via QuietStart
+      Column({ space: 10 }) {
+        Column({ space: 3 }) {
+          Text(`版本更新（轻启应用 ID：${ApiConstants.QUIETSTART_APP_ID}）`)
+            .fontSize(14)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+          if (this.updateCheckStatusText.length > 0) {
+            Text(this.updateCheckStatusText)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.updateCheckIsAccent ? this.session.accentStrongColor() : $r('app.color.text_secondary'))
+              .padding({ top: 2 })
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+
+        Button(this.isCheckingUpdate ? '正在检查更新…' : '立即检查更新', {
+          type: ButtonType.Capsule,
+          buttonStyle: ButtonStyleMode.EMPHASIZED
+        })
+          .width('100%')
+          .height(42)
+          .fontSize(14)
+          .enabled(!this.isCheckingUpdate)
+          .onClick(() => {
+            this.runManualUpdateCheck();
+          })
+
+        Button('打开轻启商店应用页', {
+          type: ButtonType.Capsule,
+          buttonStyle: ButtonStyleMode.NORMAL
+        })
+          .width('100%')
+          .height(38)
+          .fontSize(13)
+          .fontColor(this.session.accentStrongColor())
+          .onClick(() => {
+            this.session.openExternalUrl(ApiConstants.QUIETSTART_STORE_URL);
+          })
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      // App & runtime info
+      Column({ space: 10 }) {
+        Text('应用与运行信息')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        this.buildAboutInfoRow('版本号 / Build', `v${HttpClient.getAppVersion()}`)
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutInfoRow('运行基线', 'HarmonyOS API 26 · ArkUI V2 · UIDesignKit')
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutInfoRow('开发者', 'EnkanSakura')
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutInfoRow('User-Agent', HttpClient.getUserAgent())
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      // Project links
+      Column({ space: 12 }) {
+        Text('项目链接与反馈')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        this.buildAboutLinkBlock(
+          'GitHub 仓库',
+          ApiConstants.USER_AGENT_HOMEPAGE,
+          '打开 GitHub 仓库',
+          ApiConstants.USER_AGENT_HOMEPAGE
+        )
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutLinkBlock(
+          '问题反馈 / Issues',
+          '提交 Bug 报告、功能建议或兼容性问题',
+          '前往 Issues',
+          ApiConstants.REPO_ISSUES_URL
+        )
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutLinkBlock(
+          'Bangumi 官网',
+          this.session.settings.webBaseUrl(),
+          '访问 Bangumi',
+          this.session.settings.webBaseUrl()
+        )
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      // License
+      Column({ space: 10 }) {
+        Text('开源与许可证')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        Text(`${ApiConstants.LICENSE_ID}（${ApiConstants.LICENSE_SPDX}）`)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.session.accentStrongColor())
+        Text('本项目采用 MIT + NO ANTHROPIC：在保留原始 MIT 条款的基础上附加 NA-1.1.471 限制条款。完整条款请以仓库 LICENSE 文件为准。')
+          .fontSize(12)
+          .fontColor($r('app.color.text_secondary'))
+          .lineHeight(18)
+        Button('查看 LICENSE 全文', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+          .width('100%')
+          .height(38)
+          .fontSize(13)
+          .fontColor(this.session.accentStrongColor())
+          .onClick(() => {
+            this.session.openExternalUrl(ApiConstants.REPO_LICENSE_URL);
+          })
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      // Acknowledgements
+      Column({ space: 12 }) {
+        Text('致谢说明')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        this.buildAboutLinkBlock(
+          'czy0729/Bangumi',
+          '信息架构与模块组织参考了该优秀开源项目',
+          '访问 czy0729/Bangumi',
+          ApiConstants.REF_CZY0729_URL
+        )
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutLinkBlock(
+          'bangumi/api',
+          'Bangumi 番组计划官方开放接口文档与数据规范',
+          '访问 bangumi/api',
+          ApiConstants.REF_BANGUMI_API_URL
+        )
+        Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
+        this.buildAboutLinkBlock(
+          'Anitabi 圣地巡礼',
+          '条目详情中的圣地巡礼地标与点位数据来源',
+          '访问 Anitabi 官网',
+          ApiConstants.REF_ANITABI_URL
+        )
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      // Disclaimer
+      Column({ space: 8 }) {
+        Text('隐私与免责声明')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        this.buildAboutBullet('所有数据均来自 Bangumi 等公开站点接口，本应用不提供任何形式的媒体下载、直接播放或内容修改功能。')
+        this.buildAboutBullet('本应用不向任何第三方收集或上传用户信息；Access Token、网页 Cookie 与 WebDAV 凭据仅保存于本机应用沙箱。')
+        this.buildAboutBullet('网页登录同步的 Cookie 仅对 Bangumi 官方域名（bgm.tv / bangumi.tv / chii.in）请求头携带，绝不发送至外部图床或更新接口。')
+        this.buildAboutBullet('本项目代码仅供学习交流，不得用于商业用途；如涉及侵权请通过仓库 Issues 联系处理。')
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+
+      // Diagnostics copy helper
+      Column({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text('反馈诊断信息')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+          Text('复制脱敏后的版本、系统基线、站点与外观状态，便于反馈问题（不包含 Token、Cookie、代理地址或密码）。')
+            .fontSize(12)
+            .fontColor($r('app.color.text_tertiary'))
+            .lineHeight(18)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+
+        Button('复制脱敏环境信息', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+          .width('100%')
+          .height(40)
+          .fontSize(13)
+          .fontColor($r('app.color.text_primary'))
+          .onClick(() => {
+            this.copyDiagnosticInfo();
+          })
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor($r('app.color.bg_surface_muted'))
+      .borderRadius(DesignTokens.RADIUS_MD)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
   @Builder
   private buildAboutCard() {
     Row({ space: 14 }) {
@@ -2985,20 +3342,28 @@ struct SettingsPage {
             .borderRadius(4)
         }
 
-        Text('HarmonyOS API 26 原生 ArkUI V2 · 沉浸光感与主题换肤')
+        Text('HarmonyOS API 26 原生 ArkUI V2')
           .fontSize(12)
           .fontColor($r('app.color.text_secondary'))
-        Text('数据来源于 Bangumi Open API (api.bgm.tv) 与 bgm.tv')
+        Text('数据来源：Bangumi Open API 与 bgm.tv')
           .fontSize(11)
           .fontColor($r('app.color.text_tertiary'))
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(16)
+        .fontColor([$r('app.color.text_tertiary')])
     }
     .width('100%')
     .padding(16)
     .backgroundColor($r('app.color.bg_surface'))
     .borderRadius(DesignTokens.RADIUS_MD)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.openSheet('about');
+    })
   }
 
   private showAppearanceGroup(): boolean {
@@ -3293,7 +3658,7 @@ struct SettingsPage {
         }
 
         // About
-        if (this.matchesFilter('关于 版本 bangumi api')) {
+        if (this.matchesFilter('关于 版本 bangumi api 开源 github 许可证 mitna 协议 致谢 免责 声明 anitabi czy0729 反馈 issues 作者 轻启 更新')) {
           ListItemGroup({ header: this.buildGroupHeader('关于') }) {
             ListItem() {
               this.buildAboutCard()

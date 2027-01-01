@@ -41,6 +41,19 @@ import {
 } from '../main/ets/utils/OriginalImageCache';
 import { ProxyImageLoader } from '../main/ets/utils/ProxyImageLoader';
 import {
+  QuietStartUpdateOffer,
+  buildQuietStartCheckUrl,
+  buildQuietStartDialogMessage,
+  buildQuietStartInstallerWant,
+  buildQuietStartReleasePageUrl,
+  parseQuietStartUpdateResponse
+} from '../main/ets/utils/QuietStartUpdateService';
+import {
+  RichContentDoc,
+  RichContentParser,
+  RichLinkTarget
+} from '../main/ets/utils/RichContentParser';
+import {
   RESP_CACHE_MAX_MEMORY_ENTRIES,
   ResponseCacheStore
 } from '../main/ets/utils/ResponseCacheStore';
@@ -1213,6 +1226,277 @@ export default function bangumiUnitTest() {
       expect(evictedByBytes[0].cacheKey).assertEqual('expired');
       expect(evictedByBytes[1].cacheKey).assertEqual('old');
       expect(evictedByBytes[2].cacheKey).assertEqual('mid');
+    });
+  });
+
+  describe('BangumiRichContentSuite', () => {
+    it('balancedDivExtractionPreventsNestedTruncation', 0, () => {
+      const blogHtml: string =
+        '<html><body><h1>测试日志</h1>' +
+        '<div id="entry_content" class="blog_entry">' +
+        '前文<div class="quote"><q>引用<div>嵌套</div></q></div>' +
+        '<div class="codeHighlight"><pre>const x = 1 &lt; 2;</pre></div>' +
+        '后文末尾' +
+        '<div class="likes_grid"><a class="item selected" data-like-value="140" title="点赞">' +
+        '<span class="emoji" style="background-image:url(\'//bgm.tv/img/smiles/tv/44.gif\')"></span>' +
+        '<span class="num">5</span></a></div>' +
+        '</div>' +
+        '<div id="comment_list">' +
+        '<div id="post_101" class="row_reply">' +
+        '<div class="inner"><strong><a href="/user/a">甲</a></strong>' +
+        '<small><a class="floor-anchor">#1</a> - 2027-1-1 10:00</small>' +
+        '<div class="message"><img src="https://lain.bgm.tv/pic/photo/l/aa/bb/1.jpg" alt="附图"></div>' +
+        '</div></div>' +
+        '<div id="post_102" class="row_reply sub_reply_bg">' +
+        '<div class="inner"><strong><a href="/user/b">乙</a></strong>' +
+        '<small><a class="floor-anchor">#1-1</a> - 2027-1-1 10:01</small>' +
+        '<div class="cmt_sub_content"><img class="smile" src="/img/smiles/tv/15.gif" alt="(bgm38)"></div>' +
+        '</div></div>' +
+        '<div id="post_103" class="row_reply">' +
+        '<div class="inner"><strong><a href="/user/c">丙</a></strong>' +
+        '<small><a class="floor-anchor">#2</a> - 2027-1-1 10:02</small>' +
+        '<div class="message"><div class="quote"><q>被引用</q></div>回复内容</div>' +
+        '</div></div>' +
+        '</div>' +
+        '<script>var data_likes_list = {"103":{"141":{"emoji":"https://bgm.tv/img/smiles/tv/101.gif","total":3,"selected":true}}};</script>' +
+        '</body></html>';
+
+      const blog: BlogDetailData = HtmlParser.parseBlogDetail(blogHtml, '999', 'https://bgm.tv');
+      expect((blog.contentHtml ?? '').includes('后文末尾')).assertTrue();
+      expect(blog.content.includes('前文')).assertTrue();
+      expect(blog.content.includes('后文末尾')).assertTrue();
+      expect((blog.reactions ?? []).length).assertEqual(1);
+      expect((blog.reactions ?? [])[0].count).assertEqual(5);
+      expect((blog.reactions ?? [])[0].selected).assertTrue();
+      expect((blog.reactions ?? [])[0].emojiUrl).assertEqual('https://bgm.tv/img/smiles/tv/44.gif');
+
+      // Pure-image floor #1, pure-smile sub-reply #1-1, and nested-quote floor #2 must all survive
+      expect(blog.replies.length).assertEqual(3);
+      expect(blog.replies[0].content.includes('图片')).assertTrue();
+      expect(blog.replies[1].content).assertEqual('(bgm38)');
+      expect(blog.replies[2].content.includes('回复内容')).assertTrue();
+      expect((blog.replies[2].reactions ?? []).length).assertEqual(1);
+      expect((blog.replies[2].reactions ?? [])[0].count).assertEqual(3);
+    });
+
+    it('richParserHandlesNonTextNodesAndSanitizesLinks', 0, () => {
+      RichContentParser.clearCache();
+      const html: string =
+        '<p>你好<strong>世界</strong>' +
+        '<img class="smile" src="/img/smiles/tv/15.gif" alt="(bgm38)">' +
+        '<span class="text_mask" style="background-color:#555;color:#555">剧透<span style="color:#fff">细节</span></span>' +
+        '<a href="/subject/12345">条目链接</a>' +
+        '<a href="javascript:alert(1)">危险</a>' +
+        '</p>' +
+        '<p><a href="https://example.com"><img src="https://lain.bgm.tv/pic/photo/l/11/22/test.jpg" alt="海报"></a></p>' +
+        '<div class="quote"><q>引用文本<img src="https://img.example.com/a.png" alt="外链"></q></div>' +
+        '<div class="codeHighlight"><pre>if (a &lt; b) {\n  <b>raw</b>\n}</pre></div>' +
+        '<ul><li>第一项</li><li>第二项</li></ul><hr>' +
+        '<div class="likes_grid"><a class="item" data-like-value="1"><span class="num">2</span></a></div>';
+
+      const doc: RichContentDoc = RichContentParser.parse(html, 'https://bgm.tv');
+      expect(doc.hasNonText).assertTrue();
+      // likes_grid must be stripped from body AST
+      expect(doc.galleryImages.length).assertEqual(2);
+      expect(doc.galleryImages[0].previewUrl).assertEqual('https://lain.bgm.tv/r/800/pic/photo/l/11/22/test.jpg');
+      expect(doc.galleryImages[0].originalUrl).assertEqual('https://lain.bgm.tv/pic/photo/l/11/22/test.jpg');
+      expect(doc.galleryImages[1].previewUrl).assertEqual('https://img.example.com/a.png');
+      expect(doc.galleryImages[1].originalUrl).assertEqual('https://img.example.com/a.png');
+
+      // Paragraph 0 contains text, bold, emoji, masked nodes (sharing one maskId), safe link, blocked link as plain text
+      const p0 = doc.blocks[0];
+      expect(p0.kind).assertEqual('paragraph');
+      let foundEmoji: boolean = false;
+      let foundMask: boolean = false;
+      let foundSafeLink: boolean = false;
+      let foundBlockedHref: boolean = false;
+      let firstMaskId: number = -1;
+      for (let i: number = 0; i < p0.inlines.length; i++) {
+        const n = p0.inlines[i];
+        if (n.kind === 'emoji') {
+          foundEmoji = true;
+          expect(n.imgUrl).assertEqual('https://bgm.tv/img/smiles/tv/15.gif');
+        }
+        if (n.masked) {
+          foundMask = true;
+          if (firstMaskId < 0) {
+            firstMaskId = n.maskId;
+          }
+          expect(n.maskId).assertEqual(firstMaskId);
+          expect(n.color).assertEqual('');
+        }
+        if (n.kind === 'link' && n.href === 'https://bgm.tv/subject/12345') {
+          foundSafeLink = true;
+        }
+        if (n.href.toLowerCase().includes('javascript:')) {
+          foundBlockedHref = true;
+        }
+      }
+      expect(foundEmoji).assertTrue();
+      expect(foundMask).assertTrue();
+      expect(foundSafeLink).assertTrue();
+      expect(foundBlockedHref).assertFalse();
+
+      // Image block preserves wrapper anchor href & gallery index
+      const imgBlock = doc.blocks[1];
+      expect(imgBlock.kind).assertEqual('image');
+      expect(imgBlock.imgIndex).assertEqual(0);
+      expect(imgBlock.imgHref).assertEqual('https://example.com');
+
+      // Quote block contains nested image with gallery index 1
+      const quoteBlock = doc.blocks[2];
+      expect(quoteBlock.kind).assertEqual('quote');
+      expect(quoteBlock.children.length).assertEqual(2);
+      expect(quoteBlock.children[1].kind).assertEqual('image');
+      expect(quoteBlock.children[1].imgIndex).assertEqual(1);
+
+      // Code block preserves newlines and raw tags as text
+      const codeBlock = doc.blocks[3];
+      expect(codeBlock.kind).assertEqual('code');
+      expect(codeBlock.codeText.includes('if (a < b)')).assertTrue();
+      expect(codeBlock.codeText.includes('\n')).assertTrue();
+
+      // List & hr blocks
+      expect(doc.blocks[4].kind).assertEqual('list');
+      expect(doc.blocks[4].listItems.length).assertEqual(2);
+      expect(doc.blocks[5].kind).assertEqual('hr');
+    });
+
+    it('richLinkClassifierAndColorThemeAdaptationWork', 0, () => {
+      const subj: RichLinkTarget = RichContentParser.classifyLink('/subject/42', 'https://bgm.tv');
+      expect(subj.kind).assertEqual('subject');
+      expect(subj.id).assertEqual(42);
+
+      const topic: RichLinkTarget = RichContentParser.classifyLink('https://bangumi.tv/group/topic/3456', 'https://bgm.tv');
+      expect(topic.kind).assertEqual('topic');
+      expect(topic.topicType).assertEqual('group');
+      expect(topic.id).assertEqual(3456);
+
+      const rakuen: RichLinkTarget = RichContentParser.classifyLink('https://chii.in/rakuen/topic/subject/789', 'https://bgm.tv');
+      expect(rakuen.kind).assertEqual('topic');
+      expect(rakuen.topicType).assertEqual('subject');
+      expect(rakuen.id).assertEqual(789);
+
+      const blog: RichLinkTarget = RichContentParser.classifyLink('/blog/101', 'https://bgm.tv');
+      expect(blog.kind).assertEqual('blog');
+      expect(blog.id).assertEqual(101);
+
+      const grp: RichLinkTarget = RichContentParser.classifyLink('/group/boring', 'https://bgm.tv');
+      expect(grp.kind).assertEqual('group');
+      expect(grp.slug).assertEqual('boring');
+
+      const grpAll: RichLinkTarget = RichContentParser.classifyLink('/group/all', 'https://bgm.tv');
+      expect(grpAll.kind).assertEqual('external');
+
+      const ext: RichLinkTarget = RichContentParser.classifyLink('https://example.org/page', 'https://bgm.tv');
+      expect(ext.kind).assertEqual('external');
+
+      const bad: RichLinkTarget = RichContentParser.classifyLink('javascript:void(0)', 'https://bgm.tv');
+      expect(bad.kind).assertEqual('none');
+
+      // Dark mode hides near-black inline text colors; light mode hides near-white inline text colors
+      expect(RichContentParser.adaptColorForTheme('#000000', true)).assertEqual('');
+      expect(RichContentParser.adaptColorForTheme('#FFFFFF', false)).assertEqual('');
+      expect(RichContentParser.adaptColorForTheme('#D93025', true)).assertEqual('#D93025');
+      expect(RichContentParser.adaptColorForTheme('#1A73E8', false)).assertEqual('#1A73E8');
+
+      // Animated GIF detection ignores query string & hash
+      expect(ProxyImageLoader.isAnimatedCandidateUrl('https://bgm.tv/img/smiles/tv/15.gif?v=2#top')).assertTrue();
+      expect(ProxyImageLoader.isAnimatedCandidateUrl('https://lain.bgm.tv/pic/photo/l/a.jpg')).assertFalse();
+      expect(ProxyImageLoader.animatedFileNameForUrl('https://bgm.tv/img/smiles/tv/15.gif').endsWith('.gif')).assertTrue();
+
+      // Numeric Bangumi reaction emoji IDs resolve to official smile asset URLs
+      expect(RichContentParser.resolveSmileIdUrl('83', 'https://bgm.tv')).assertEqual('https://bgm.tv/img/smiles/tv/60.gif');
+      expect(RichContentParser.resolveSmileIdUrl(11, 'https://bgm.tv')).assertEqual('https://bgm.tv/img/smiles/bgm/11.gif');
+      expect(RichContentParser.resolveSmileIdUrl(1, 'https://bgm.tv')).assertEqual('https://bgm.tv/img/smiles/bgm/01.png');
+      expect(RichContentParser.resolveSmileIdUrl('200', 'https://bgm.tv')).assertEqual('https://bgm.tv/img/smiles/tv_vs/bgm_200.png');
+      expect(RichContentParser.resolveSmileIdUrl('500', 'https://bgm.tv')).assertEqual('https://bgm.tv/img/smiles/tv_500/bgm_500.gif');
+    });
+  });
+
+  describe('BangumiQuietStartSuite', () => {
+    it('quietStartUrlAndResponseValidationWork', 0, () => {
+      const checkUrl: string = buildQuietStartCheckUrl(920, 'top.myon.BangumiArk', 202000, 'stable');
+      expect(checkUrl).assertEqual(
+        'https://quietstart.store/api/v1/apps/920/update-check?bundle_name=top.myon.BangumiArk&version_code=202000&channel=stable'
+      );
+
+      // Up-to-date response returns null
+      const latestJson: string =
+        '{"ok":true,"data":{"app_id":920,"bundle_name":"top.myon.BangumiArk","current_version_code":202000,"channel":"stable","has_update":false,"update":null}}';
+      expect(parseQuietStartUpdateResponse(latestJson, 920, 'top.myon.BangumiArk', 202000, 'stable')).assertNull();
+
+      // Valid update offer
+      const updateJson: string =
+        '{"ok":true,"data":{"app_id":920,"bundle_name":"top.myon.BangumiArk","current_version_code":100000,"channel":"stable","has_update":true,' +
+        '"update":{"version_code":202000,"version_name":"0.2.2","source_repo":"EnkanSakura/Bangumi-ark","tag":"0.2.2",' +
+        '"notes":"优化缓存与富文本渲染","uri":"qingqi-installer://app/920?preview=0","intent":"v1:100000:202000:537c060ecd30e9e1e338a6ea30acd27c"}}}';
+      const offer: QuietStartUpdateOffer | null = parseQuietStartUpdateResponse(
+        updateJson, 920, 'top.myon.BangumiArk', 100000, 'stable'
+      );
+      expect(offer !== null).assertTrue();
+      if (offer !== null) {
+        expect(offer.version_name).assertEqual('0.2.2');
+        expect(buildQuietStartReleasePageUrl(offer)).assertEqual(
+          'https://github.com/EnkanSakura/Bangumi-ark/releases/tag/0.2.2'
+        );
+        expect(buildQuietStartDialogMessage(offer)).assertEqual('版本 0.2.2\n\n优化缓存与富文本渲染');
+        const want = buildQuietStartInstallerWant(offer);
+        expect(want.bundleName).assertEqual('com.tonghongxiang.hapstore');
+        expect(want.abilityName).assertEqual('EntryAbility');
+        expect(want.uri).assertEqual('qingqi-installer://app/920?preview=0');
+        expect(want.parameters?.['quietstart.update']).assertEqual(offer.intent);
+      }
+
+      // Mismatched app_id throws
+      let mismatchedThrown: boolean = false;
+      try {
+        parseQuietStartUpdateResponse(updateJson, 999, 'top.myon.BangumiArk', 100000, 'stable');
+      } catch (e) {
+        mismatchedThrown = true;
+      }
+      expect(mismatchedThrown).assertTrue();
+
+      // Bad intent prefix throws
+      const badIntentJson: string =
+        '{"ok":true,"data":{"app_id":920,"bundle_name":"top.myon.BangumiArk","current_version_code":100000,"channel":"stable","has_update":true,' +
+        '"update":{"version_code":202000,"version_name":"0.2.2","source_repo":"EnkanSakura/Bangumi-ark","tag":"0.2.2",' +
+        '"notes":"","uri":"qingqi-installer://app/920?preview=0","intent":"v1:100000:202001:537c060ecd30e9e1e338a6ea30acd27c"}}}';
+      let badIntentThrown: boolean = false;
+      try {
+        parseQuietStartUpdateResponse(badIntentJson, 920, 'top.myon.BangumiArk', 100000, 'stable');
+      } catch (e) {
+        badIntentThrown = true;
+      }
+      expect(badIntentThrown).assertTrue();
+
+      // Invalid repo path throws in releasePage fallback
+      let badRepoThrown: boolean = false;
+      try {
+        buildQuietStartReleasePageUrl({
+          version_code: 202000,
+          version_name: '0.2.2',
+          notes: '',
+          uri: 'qingqi-installer://app/920?preview=0',
+          intent: 'v1:100000:202000:537c060ecd30e9e1e338a6ea30acd27c',
+          source_repo: '../evil/repo',
+          tag: '0.2.2'
+        });
+      } catch (e) {
+        badRepoThrown = true;
+      }
+      expect(badRepoThrown).assertTrue();
+
+      // Gitee repo fallback works cleanly
+      expect(buildQuietStartReleasePageUrl({
+        version_code: 202000,
+        version_name: '0.2.2',
+        notes: '',
+        uri: 'qingqi-installer://app/920?preview=0',
+        intent: 'v1:100000:202000:537c060ecd30e9e1e338a6ea30acd27c',
+        source_repo: 'gitee.com/demo/app',
+        tag: 'v0.2.2'
+      })).assertEqual('https://gitee.com/demo/app/releases/tag/v0.2.2');
     });
   });
 }

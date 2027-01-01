@@ -10,6 +10,21 @@ export class ApiConstants {
   static readonly USER_AGENT_APP: string = 'Bangumi-ark';
   static readonly USER_AGENT_HOMEPAGE: string = 'https://github.com/EnkanSakura/Bangumi-ark';
   static readonly USER_AGENT: string = ApiConstants.buildUserAgent(ApiConstants.APP_VERSION);
+  static readonly BUNDLE_NAME: string = 'top.myon.BangumiArk';
+  static readonly LICENSE_ID: string = 'MITNA-1.1.471';
+  static readonly LICENSE_SPDX: string = 'LicenseRef-MITNA-1.1.471';
+  static readonly REPO_RELEASES_URL: string = 'https://github.com/EnkanSakura/Bangumi-ark/releases';
+  static readonly REPO_ISSUES_URL: string = 'https://github.com/EnkanSakura/Bangumi-ark/issues';
+  static readonly REPO_LICENSE_URL: string = 'https://github.com/EnkanSakura/Bangumi-ark/blob/main/LICENSE';
+  static readonly REF_CZY0729_URL: string = 'https://github.com/czy0729/Bangumi';
+  static readonly REF_BANGUMI_API_URL: string = 'https://github.com/bangumi/api';
+  static readonly REF_ANITABI_URL: string = 'https://www.anitabi.cn/';
+  static readonly QUIETSTART_APP_ID: number = 920;
+  static readonly QUIETSTART_CHANNEL: string = 'stable';
+  static readonly QUIETSTART_API_BASE: string = 'https://quietstart.store';
+  static readonly QUIETSTART_STORE_URL: string = 'https://quietstart.store/app/920';
+  static readonly QUIETSTART_BUNDLE_NAME: string = 'com.tonghongxiang.hapstore';
+  static readonly QUIETSTART_ABILITY_NAME: string = 'EntryAbility';
 
   static buildUserAgent(version: string = ApiConstants.APP_VERSION): string {
     const normalized: string = version.trim().length > 0 ? version.trim() : ApiConstants.APP_VERSION;

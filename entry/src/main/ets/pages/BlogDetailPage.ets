@@ -9,9 +9,12 @@ import {
 } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { openRichLink } from '../utils/RichLinkNavigator';
 import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
+import { BgmReactionsBar, BgmRichContentView } from '../views/components/BgmRichContentView';
+import { ImageViewer, ImageViewerItem } from '../views/components/ImageViewer';
 import {
   BgmErrorView,
   BgmSectionLoading
@@ -36,20 +39,47 @@ struct BlogDetailPage {
   @Local detail: BlogDetailData = new BlogDetailData();
   @Local isLoading: boolean = false;
   @Local errorMessage: string = '';
+  @Local showImageViewer: boolean = false;
+  @Local viewerImages: ImageViewerItem[] = [];
+  @Local viewerInitialIndex: number = 0;
+
+  @Builder
+  private buildImageViewerModal() {
+    ImageViewer({
+      images: this.viewerImages,
+      initialIndex: this.viewerInitialIndex,
+      onClose: () => {
+        this.showImageViewer = false;
+      }
+    })
+  }
+
+  private openViewer(items: ImageViewerItem[], index: number): void {
+    if (items.length === 0) {
+      return;
+    }
+    this.viewerImages = items;
+    this.viewerInitialIndex = index;
+    this.showImageViewer = true;
+  }
+
+  private hasBodyContent(): boolean {
+    return this.detail.content.length > 0 || (this.detail.contentHtml ?? '').length > 0;
+  }
 
   private async loadData(id: string): Promise<void> {
     this.blogId = id;
     const cached: BlogDetailData | null = await BangumiRepository.loadCachedJsonAsync<BlogDetailData>(`blog_detail_${id}`);
-    if (cached !== null && (cached.content.length > 0 || cached.title.length > 0)) {
+    if (cached !== null && (cached.content.length > 0 || (cached.contentHtml ?? '').length > 0 || cached.title.length > 0)) {
       this.detail = cached;
     } else {
       this.isLoading = true;
     }
     this.errorMessage = '';
-    const res: RepoResponse<BlogDetailData | null> = await BangumiRepository.fetchBlogDetail(id);
+    const res: RepoResponse<BlogDetailData | null> = await BangumiRepository.fetchBlogDetail(id, this.session.webCookie);
     if (res.ok && res.data !== null) {
       this.detail = res.data;
-    } else if (this.detail.content.length === 0) {
+    } else if (!this.hasBodyContent()) {
       this.errorMessage = res.errorMessage;
     }
     this.isLoading = false;
@@ -124,10 +154,23 @@ struct BlogDetailPage {
         }
         .width('100%')
 
-        Text(reply.content)
-          .fontSize(this.session.settings.scaledReaderFont(13))
-          .fontColor($r('app.color.text_primary'))
-          .lineHeight(Math.round(this.session.settings.scaledReaderFont(13) * 1.55))
+        BgmRichContentView({
+          contentHtml: reply.contentHtml ?? '',
+          fallbackText: reply.content,
+          baseFontSize: this.session.settings.scaledReaderFont(13),
+          lineHeightRatio: 1.55,
+          textColor: $r('app.color.text_primary'),
+          onOpenLink: (url: string) => {
+            openRichLink(url, this.navPathStack, this.session);
+          },
+          onOpenImages: (items: ImageViewerItem[], idx: number) => {
+            this.openViewer(items, idx);
+          }
+        })
+
+        if ((reply.reactions ?? []).length > 0) {
+          BgmReactionsBar({ reactions: reply.reactions ?? [] })
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -199,21 +242,38 @@ struct BlogDetailPage {
 
               Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
-              if (this.isLoading && this.detail.content.length === 0) {
+              if (this.isLoading && !this.hasBodyContent()) {
                 BgmSectionLoading({ message: '加载日志正文…', minHeight: 120 })
-              } else if (this.errorMessage.length > 0 && this.detail.content.length === 0) {
+              } else if (this.errorMessage.length > 0 && !this.hasBodyContent()) {
                 BgmErrorView({
                   message: this.errorMessage,
                   onRetry: () => {
                     this.loadData(this.blogId);
                   }
                 })
+              } else if (this.hasBodyContent()) {
+                BgmRichContentView({
+                  contentHtml: this.detail.contentHtml ?? '',
+                  fallbackText: this.detail.content,
+                  baseFontSize: this.session.settings.scaledReaderFont(15),
+                  lineHeightRatio: 1.65,
+                  textColor: $r('app.color.text_primary'),
+                  onOpenLink: (url: string) => {
+                    openRichLink(url, this.navPathStack, this.session);
+                  },
+                  onOpenImages: (items: ImageViewerItem[], idx: number) => {
+                    this.openViewer(items, idx);
+                  }
+                })
               } else {
-                Text(this.detail.content.length > 0 ? this.detail.content : '暂无正文内容')
+                Text('暂无正文内容')
                   .fontSize(this.session.settings.scaledReaderFont(15))
-                  .fontColor($r('app.color.text_primary'))
+                  .fontColor($r('app.color.text_tertiary'))
                   .lineHeight(Math.round(this.session.settings.scaledReaderFont(15) * 1.65))
-                  .copyOption(CopyOptions.InApp)
+              }
+
+              if ((this.detail.reactions ?? []).length > 0) {
+                BgmReactionsBar({ reactions: this.detail.reactions ?? [] })
               }
             }
             .width('100%')
@@ -255,6 +315,9 @@ struct BlogDetailPage {
       .height('100%')
       .alignItems(HorizontalAlign.Center)
       .backgroundColor($r('app.color.bg_canvas'))
+      .bindContentCover($$this.showImageViewer, this.buildImageViewerModal(), {
+        modalTransition: ModalTransition.ALPHA
+      })
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .titleBar({

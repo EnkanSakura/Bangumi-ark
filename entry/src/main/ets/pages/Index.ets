@@ -32,6 +32,7 @@ import {
 } from '../model/BangumiModels';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
 import { LongTakeTransitionManager } from '../utils/LongTakeTransition';
+import { QuietStartUpdateService } from '../utils/QuietStartUpdateService';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { DiscoverViewModel } from '../viewmodel/DiscoverViewModel';
 import { TimeCapsuleViewModel } from '../viewmodel/TimeCapsuleViewModel';
@@ -142,6 +143,14 @@ struct Index {
       : this.session.settings.defaultTabIndex;
     this.currentTabIndex = startTab >= 0 && startTab <= 4 ? startTab : 0;
     this.loadTabData(this.currentTabIndex);
+  }
+
+  onPageShow(): void {
+    QuietStartUpdateService.checkOnStartup(this.getUIContext(), this.session.accentStrongColor());
+  }
+
+  onPageHide(): void {
+    QuietStartUpdateService.cancelStartup();
   }
 
   aboutToDisappear(): void {

@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit';
-import { fileIo as fs } from '@kit.CoreFileKit';
+import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HttpClient } from './HttpClient';
 import { ResponseCacheStore } from './ResponseCacheStore';
@@ -33,6 +33,7 @@ export class ProxyImageLoader {
   private static byteSizes: Map<string, number> = new Map<string, number>();
   private static totalMemoryBytes: number = 0;
   private static inflight: Map<string, Promise<image.PixelMap | null>> = new Map<string, Promise<image.PixelMap | null>>();
+  private static inflightFiles: Map<string, Promise<string>> = new Map<string, Promise<string>>();
 
   private static refCounts: Map<string, number> = new Map<string, number>();
   private static pendingRelease: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
@@ -76,6 +77,112 @@ export class ProxyImageLoader {
     } catch (e) {
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'Failed to ensure proxy image cache dir');
       return false;
+    }
+  }
+
+  static isAnimatedCandidateUrl(url: string): boolean {
+    if (url.length === 0) {
+      return false;
+    }
+    const qIdx: number = url.indexOf('?');
+    const hIdx: number = url.indexOf('#');
+    let endIdx: number = url.length;
+    if (qIdx >= 0 && qIdx < endIdx) {
+      endIdx = qIdx;
+    }
+    if (hIdx >= 0 && hIdx < endIdx) {
+      endIdx = hIdx;
+    }
+    return url.substring(0, endIdx).toLowerCase().endsWith('.gif');
+  }
+
+  static animatedFileNameForUrl(url: string): string {
+    return `${ResponseCacheStore.hashHex8(url)}_${url.length}.gif`;
+  }
+
+  private static animatedDiskPathForUrl(url: string): string {
+    if (ProxyImageLoader.cacheDirPath.length === 0) {
+      return '';
+    }
+    return `${ProxyImageLoader.cacheDirPath}/${ProxyImageLoader.animatedFileNameForUrl(url)}`;
+  }
+
+  /**
+   * Download an animated image (GIF) through the active proxy to cacheDir and return a file:// URI
+   * so Image / ImageSpan can play all animation frames instead of decoding frame 0 to a static PixelMap.
+   */
+  static async ensureLocalFileUri(url: string): Promise<string> {
+    if (url.length === 0) {
+      return '';
+    }
+    const running: Promise<string> | undefined = ProxyImageLoader.inflightFiles.get(url);
+    if (running !== undefined) {
+      return running;
+    }
+    const loadEpoch: number = ProxyImageLoader.clearEpoch;
+    const task: Promise<string> = ProxyImageLoader.fetchOrReuseAnimatedFile(url, loadEpoch);
+    ProxyImageLoader.inflightFiles.set(url, task);
+    const result: string = await task;
+    ProxyImageLoader.inflightFiles.delete(url);
+    return result;
+  }
+
+  private static async fetchOrReuseAnimatedFile(url: string, loadEpoch: number): Promise<string> {
+    const ready: boolean = await ProxyImageLoader.ensureDirAsync();
+    if (!ready) {
+      return '';
+    }
+    const targetPath: string = ProxyImageLoader.animatedDiskPathForUrl(url);
+    if (targetPath.length === 0) {
+      return '';
+    }
+    try {
+      const exists: boolean = await fs.access(targetPath);
+      if (exists) {
+        const stat: fs.Stat = await fs.stat(targetPath);
+        if (stat.size > 0 && stat.size <= MAX_IMAGE_FILE_BYTES) {
+          return fileUri.getUriFromPath(targetPath);
+        }
+      }
+    } catch (e) {
+      // Fall through to network download
+    }
+    const netBuf: ArrayBuffer | null = await HttpClient.getBinary(url);
+    if (netBuf === null || netBuf.byteLength === 0 || netBuf.byteLength > MAX_IMAGE_FILE_BYTES) {
+      return '';
+    }
+    if (loadEpoch !== ProxyImageLoader.clearEpoch) {
+      return '';
+    }
+    const tmpPath: string = `${targetPath}.${loadEpoch}.tmp`;
+    try {
+      const file: fs.File = await fs.open(tmpPath, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY);
+      try {
+        await fs.write(file.fd, netBuf);
+      } finally {
+        await fs.close(file);
+      }
+      if (loadEpoch !== ProxyImageLoader.clearEpoch) {
+        try {
+          await fs.unlink(tmpPath);
+        } catch (cleanupErr) {
+          // Ignore temp cleanup failure
+        }
+        return '';
+      }
+      await fs.rename(tmpPath, targetPath);
+      ProxyImageLoader.scheduleDeferredEviction(STARTUP_EVICT_DELAY_MS);
+      return fileUri.getUriFromPath(targetPath);
+    } catch (e) {
+      try {
+        const exists: boolean = await fs.access(tmpPath);
+        if (exists) {
+          await fs.unlink(tmpPath);
+        }
+      } catch (cleanupErr) {
+        // Ignore temp cleanup failure
+      }
+      return '';
     }
   }
 
@@ -529,7 +636,7 @@ export class ProxyImageLoader {
       const entries: string[] = await fs.listFile(ProxyImageLoader.cacheDirPath);
       let count: number = 0;
       for (let i: number = 0; i < entries.length; i++) {
-        if (entries[i].endsWith('.img')) {
+        if (entries[i].endsWith('.img') || entries[i].endsWith('.gif')) {
           count += 1;
         }
       }
@@ -548,7 +655,7 @@ export class ProxyImageLoader {
       const entries: string[] = await fs.listFile(ProxyImageLoader.cacheDirPath);
       let totalBytes: number = 0;
       for (let i: number = 0; i < entries.length; i++) {
-        if (!entries[i].endsWith('.img')) {
+        if (!entries[i].endsWith('.img') && !entries[i].endsWith('.gif')) {
           continue;
         }
         try {
@@ -610,7 +717,7 @@ export class ProxyImageLoader {
             await fs.unlink(fullPath);
             continue;
           }
-          if (!name.endsWith('.img')) {
+          if (!name.endsWith('.img') && !name.endsWith('.gif')) {
             continue;
           }
           const size: number = stat.size > 0 ? stat.size : 0;

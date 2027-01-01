@@ -13,6 +13,7 @@ import {
   GroupTopicSummary,
   PaginationInfo,
   RakuenTopicItem,
+  ReactionItem,
   SubjectCommentItem,
   SubjectItem,
   SubjectTopicItem,
@@ -26,6 +27,7 @@ import {
   YearbookSection
 } from '../model/BangumiModels';
 import { ApiConstants, ChannelMeta } from '../common/Constants';
+import { RichContentParser } from './RichContentParser';
 
 interface ClassifiedTimelineLink {
   kind: string;
@@ -179,6 +181,7 @@ export class HtmlParser {
     if (commentIdx < 0) {
       return replies;
     }
+    const likesMap: Map<string, ReactionItem[]> = RichContentParser.parseDataLikesListScript(html, webBase);
     const commentSection: string = html.substring(commentIdx);
     const chunks: string[] = commentSection.split('<div id="post_');
     for (let i: number = 1; i < chunks.length && replies.length < maxReplies; i++) {
@@ -210,20 +213,33 @@ export class HtmlParser {
         reply.authorName = HtmlParser.stripHtml(nameMatch[1]);
       }
 
-      // Main floor uses <div class="message"> while sub-reply uses <div class="cmt_sub_content">
+      // Main floor uses <div class="message"> while sub-reply uses <div class="cmt_sub_content">.
+      // Extract with balanced <div> depth so nested quotes/code blocks never truncate content.
       let contentHtml: string = '';
-      const subMatch: RegExpMatchArray | null = chunk.match(/<div class="cmt_sub_content">([\s\S]*?)<\/div>/);
-      if (reply.isSubReply && subMatch !== null && subMatch.length > 1) {
-        contentHtml = subMatch[1];
-      } else {
-        const msgMatch: RegExpMatchArray | null = chunk.match(/<div class="message[^"]*">([\s\S]*?)<\/div>/);
-        if (msgMatch !== null && msgMatch.length > 1) {
-          contentHtml = msgMatch[1];
-        }
+      if (reply.isSubReply) {
+        contentHtml = RichContentParser.extractBalancedTagInner(
+          chunk,
+          /<div[^>]*class="[^"]*\bcmt_sub_content\b[^"]*"[^>]*>/i,
+          'div'
+        );
       }
-      reply.content = HtmlParser.stripHtml(contentHtml);
+      if (contentHtml.length === 0) {
+        contentHtml = RichContentParser.extractBalancedTagInner(
+          chunk,
+          /<div[^>]*class="[^"]*\bmessage\b[^"]*"[^>]*>/i,
+          'div'
+        );
+      }
+      reply.contentHtml = contentHtml;
+      reply.content = RichContentParser.toPlainText(contentHtml);
 
-      if (reply.content.length > 0) {
+      const gridReactions: ReactionItem[] = RichContentParser.parseReactionsGrid(chunk, webBase);
+      const mergedReactions: ReactionItem[] = RichContentParser.mergeReactions(gridReactions, likesMap.get(reply.postId));
+      if (mergedReactions.length > 0) {
+        reply.reactions = mergedReactions;
+      }
+
+      if (reply.content.length > 0 || RichContentParser.hasVisualContent(contentHtml) || mergedReactions.length > 0) {
         replies.push(reply);
       }
     }
@@ -256,6 +272,7 @@ export class HtmlParser {
       }
     }
 
+    const likesMap: Map<string, ReactionItem[]> = RichContentParser.parseDataLikesListScript(html, webBase);
     const opMatch: RegExpMatchArray | null = html.match(/<div[^>]*class="postTopic[\s\S]*?(?=<div id="comment_list"|<div id="reply_wrapper")/);
     if (opMatch !== null && opMatch.length > 0) {
       const opHtml: string = opMatch[0];
@@ -271,9 +288,24 @@ export class HtmlParser {
       if (opTime !== null && opTime.length > 1) {
         detail.createdAt = HtmlParser.stripHtml(opTime[1]);
       }
-      const opBody: RegExpMatchArray | null = opHtml.match(/<div class="topic_content">([\s\S]*?)<\/div>/);
-      if (opBody !== null && opBody.length > 1) {
-        detail.content = HtmlParser.stripHtml(opBody[1]);
+      const opBodyHtml: string = RichContentParser.extractBalancedTagInner(
+        opHtml,
+        /<div[^>]*class="[^"]*\btopic_content\b[^"]*"[^>]*>/i,
+        'div'
+      );
+      detail.contentHtml = opBodyHtml;
+      detail.content = RichContentParser.toPlainText(opBodyHtml);
+
+      const opIdMatch: RegExpMatchArray | null = opHtml.match(/id="post_(\d+)"/) ??
+        opHtml.match(/data-like-related-id="(\d+)"/);
+      const opPostId: string = opIdMatch !== null && opIdMatch.length > 1 ? opIdMatch[1] : topicId;
+      const opGridReactions: ReactionItem[] = RichContentParser.parseReactionsGrid(opHtml, webBase);
+      const opMerged: ReactionItem[] = RichContentParser.mergeReactions(
+        opGridReactions,
+        likesMap.get(opPostId) ?? likesMap.get(topicId)
+      );
+      if (opMerged.length > 0) {
+        detail.reactions = opMerged;
       }
     }
 
@@ -1423,9 +1455,24 @@ export class HtmlParser {
       d.title = HtmlParser.stripHtml(h1Match[1]);
     }
 
-    const contentMatch: RegExpMatchArray | null = html.match(/<div[^>]*id="entry_content"[^>]*>([\s\S]*?)<\/div>/);
-    if (contentMatch !== null && contentMatch.length > 1) {
-      d.content = HtmlParser.stripHtml(contentMatch[1]);
+    const contentHtml: string = RichContentParser.extractBalancedTagInner(
+      html,
+      /<div[^>]*id="entry_content"[^>]*>/i,
+      'div'
+    );
+    d.contentHtml = contentHtml;
+    d.content = RichContentParser.toPlainText(contentHtml);
+
+    const likesMap: Map<string, ReactionItem[]> = RichContentParser.parseDataLikesListScript(html, webBase);
+    const entryStart: number = html.search(/<div[^>]*id="entry_content"[^>]*>/i);
+    const commentStart: number = html.indexOf('id="comment_list"');
+    const blogSection: string = entryStart >= 0
+      ? html.substring(entryStart, commentStart > entryStart ? commentStart : html.length)
+      : (commentStart > 0 ? html.substring(0, commentStart) : html);
+    const blogGridReactions: ReactionItem[] = RichContentParser.parseReactionsGrid(blogSection, webBase);
+    const blogMergedReactions: ReactionItem[] = RichContentParser.mergeReactions(blogGridReactions, likesMap.get(blogId));
+    if (blogMergedReactions.length > 0) {
+      d.reactions = blogMergedReactions;
     }
 
     const avMatch: RegExpMatchArray | null = html.match(/class="re_info[\s\S]{0,600}background-image:\s*url\(['"]?([^'")]+)['"]?\)/);

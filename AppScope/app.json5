@@ -3,8 +3,8 @@
     "bundleName": "top.myon.BangumiArk",
     "description": "Bangumi HarmonyOS 原生应用，个人开发",
     "vendor": "$string:vendor",
-    "versionCode": 202000,
-    "versionName": "0.2.2",
+    "versionCode": 203000,
+    "versionName": "0.2.3",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

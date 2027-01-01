@@ -10,6 +10,8 @@ import { ResponseCacheStore } from '../../utils/ResponseCacheStore';
 import { TimeFormatHelper } from '../../utils/TimeFormatHelper';
 import { AppSessionStore } from '../../viewmodel/AppSessionStore';
 import { BgmNetworkImage } from './BgmNetworkImage';
+import { BgmReactionsBar, BgmRichContentView } from './BgmRichContentView';
+import { ImageViewer, ImageViewerItem } from './ImageViewer';
 import {
   BgmEmptyView,
   BgmErrorView,
@@ -25,11 +27,39 @@ export struct SubjectBlogSheetContent {
   @Param blogId: string = '';
   @Param titleHint: string = '日志详情';
   @Param authorHint: string = '';
+  @Event onOpenLink: (url: string) => void = (_url: string) => {};
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   @Local detail: BlogDetailData = new BlogDetailData();
   @Local isLoading: boolean = false;
   @Local errorMessage: string = '';
+  @Local showImageViewer: boolean = false;
+  @Local viewerImages: ImageViewerItem[] = [];
+  @Local viewerInitialIndex: number = 0;
   private loadSeq: number = 0;
+
+  @Builder
+  private buildImageViewerModal() {
+    ImageViewer({
+      images: this.viewerImages,
+      initialIndex: this.viewerInitialIndex,
+      onClose: () => {
+        this.showImageViewer = false;
+      }
+    })
+  }
+
+  private openViewer(items: ImageViewerItem[], index: number): void {
+    if (items.length === 0) {
+      return;
+    }
+    this.viewerImages = items;
+    this.viewerInitialIndex = index;
+    this.showImageViewer = true;
+  }
+
+  private hasBodyContent(): boolean {
+    return this.detail.content.length > 0 || (this.detail.contentHtml ?? '').length > 0;
+  }
 
   aboutToAppear(): void {
     if (this.blogId.length > 0) {
@@ -49,11 +79,13 @@ export struct SubjectBlogSheetContent {
     const seq: number = this.loadSeq;
     const cacheKey: string = `blog_detail_${id}`;
     const cached: BlogDetailData | null = await BangumiRepository.loadCachedJsonAsync<BlogDetailData>(cacheKey);
-    const hasCache: boolean = cached !== null && ((cached.content ?? '').length > 0 || (cached.title ?? '').length > 0);
+    const hasCache: boolean = cached !== null &&
+      ((cached.content ?? '').length > 0 || (cached.contentHtml ?? '').length > 0 || (cached.title ?? '').length > 0);
+    const hasRichCache: boolean = cached !== null && cached.contentHtml !== undefined;
     if (hasCache && cached !== null) {
       this.detail = cached;
       this.isLoading = false;
-      if (ImmersiveHelper.shouldSkipBackgroundRefresh(
+      if (hasRichCache && ImmersiveHelper.shouldSkipBackgroundRefresh(
         true,
         this.session.settings.wifiOnlySilentRefresh,
         this.session.settings.cacheFreshMinutes,
@@ -70,13 +102,13 @@ export struct SubjectBlogSheetContent {
       this.isLoading = true;
     }
     this.errorMessage = '';
-    const res: RepoResponse<BlogDetailData | null> = await BangumiRepository.fetchBlogDetail(id);
+    const res: RepoResponse<BlogDetailData | null> = await BangumiRepository.fetchBlogDetail(id, this.session.webCookie);
     if (seq !== this.loadSeq) {
       return;
     }
     if (res.ok && res.data !== null) {
       this.detail = res.data;
-    } else if (this.detail.content.length === 0) {
+    } else if (!this.hasBodyContent()) {
       this.errorMessage = res.errorMessage;
     }
     this.isLoading = false;
@@ -120,11 +152,23 @@ export struct SubjectBlogSheetContent {
         }
         .width('100%')
 
-        Text(reply.content)
-          .fontSize(this.session.settings.scaledReaderFont(13))
-          .fontColor($r('app.color.text_primary'))
-          .lineHeight(Math.round(this.session.settings.scaledReaderFont(13) * 1.55))
-          .copyOption(CopyOptions.InApp)
+        BgmRichContentView({
+          contentHtml: reply.contentHtml ?? '',
+          fallbackText: reply.content,
+          baseFontSize: this.session.settings.scaledReaderFont(13),
+          lineHeightRatio: 1.55,
+          textColor: $r('app.color.text_primary'),
+          onOpenLink: (url: string) => {
+            this.onOpenLink(url);
+          },
+          onOpenImages: (items: ImageViewerItem[], idx: number) => {
+            this.openViewer(items, idx);
+          }
+        })
+
+        if ((reply.reactions ?? []).length > 0) {
+          BgmReactionsBar({ reactions: reply.reactions ?? [] })
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -176,21 +220,38 @@ export struct SubjectBlogSheetContent {
 
           Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
-          if (this.isLoading && this.detail.content.length === 0) {
+          if (this.isLoading && !this.hasBodyContent()) {
             BgmSectionLoading({ message: '加载日志正文…', minHeight: 120 })
-          } else if (this.errorMessage.length > 0 && this.detail.content.length === 0) {
+          } else if (this.errorMessage.length > 0 && !this.hasBodyContent()) {
             BgmErrorView({
               message: this.errorMessage,
               onRetry: () => {
                 this.loadBlog(this.blogId);
               }
             })
+          } else if (this.hasBodyContent()) {
+            BgmRichContentView({
+              contentHtml: this.detail.contentHtml ?? '',
+              fallbackText: this.detail.content,
+              baseFontSize: this.session.settings.scaledReaderFont(15),
+              lineHeightRatio: 1.65,
+              textColor: $r('app.color.text_primary'),
+              onOpenLink: (url: string) => {
+                this.onOpenLink(url);
+              },
+              onOpenImages: (items: ImageViewerItem[], idx: number) => {
+                this.openViewer(items, idx);
+              }
+            })
           } else {
-            Text(this.detail.content.length > 0 ? this.detail.content : '暂无正文内容')
+            Text('暂无正文内容')
               .fontSize(this.session.settings.scaledReaderFont(15))
-              .fontColor($r('app.color.text_primary'))
+              .fontColor($r('app.color.text_tertiary'))
               .lineHeight(Math.round(this.session.settings.scaledReaderFont(15) * 1.65))
-              .copyOption(CopyOptions.InApp)
+          }
+
+          if ((this.detail.reactions ?? []).length > 0) {
+            BgmReactionsBar({ reactions: this.detail.reactions ?? [] })
           }
         }
         .width('100%')
@@ -250,6 +311,9 @@ export struct SubjectBlogSheetContent {
     .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .bindContentCover($$this.showImageViewer, this.buildImageViewerModal(), {
+      modalTransition: ModalTransition.ALPHA
+    })
   }
 }
 
@@ -264,11 +328,39 @@ export struct SubjectTopicSheetContent {
   @Param titleHint: string = '帖子详情';
   @Param sourceHint: string = '';
   @Param webUrl: string = '';
+  @Event onOpenLink: (url: string) => void = (_url: string) => {};
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   @Local detail: TopicDetailData = new TopicDetailData();
   @Local isLoading: boolean = false;
   @Local errorMessage: string = '';
+  @Local showImageViewer: boolean = false;
+  @Local viewerImages: ImageViewerItem[] = [];
+  @Local viewerInitialIndex: number = 0;
   private loadSeq: number = 0;
+
+  @Builder
+  private buildImageViewerModal() {
+    ImageViewer({
+      images: this.viewerImages,
+      initialIndex: this.viewerInitialIndex,
+      onClose: () => {
+        this.showImageViewer = false;
+      }
+    })
+  }
+
+  private openViewer(items: ImageViewerItem[], index: number): void {
+    if (items.length === 0) {
+      return;
+    }
+    this.viewerImages = items;
+    this.viewerInitialIndex = index;
+    this.showImageViewer = true;
+  }
+
+  private hasMainContent(): boolean {
+    return this.detail.content.length > 0 || (this.detail.contentHtml ?? '').length > 0;
+  }
 
   aboutToAppear(): void {
     if (this.topicId.length > 0) {
@@ -288,13 +380,16 @@ export struct SubjectTopicSheetContent {
     const seq: number = this.loadSeq;
     const cacheKey: string = `topic_detail_${this.topicType}_${id}`;
     const cached: TopicDetailData | null = await BangumiRepository.loadCachedJsonAsync<TopicDetailData>(cacheKey);
-    if (cached !== null && ((cached.content ?? '').length > 0 || (cached.replies ?? []).length > 0)) {
+    const hasCache: boolean = cached !== null &&
+      ((cached.content ?? '').length > 0 || (cached.contentHtml ?? '').length > 0 || (cached.replies ?? []).length > 0);
+    const hasRichCache: boolean = cached !== null && cached.contentHtml !== undefined;
+    if (hasCache && cached !== null) {
       this.detail = cached;
       if (this.detail.title.length === 0) {
         this.detail.title = this.titleHint;
       }
       this.isLoading = false;
-      if (ImmersiveHelper.shouldSkipBackgroundRefresh(
+      if (hasRichCache && ImmersiveHelper.shouldSkipBackgroundRefresh(
         true,
         this.session.settings.wifiOnlySilentRefresh,
         this.session.settings.cacheFreshMinutes,
@@ -313,7 +408,8 @@ export struct SubjectTopicSheetContent {
       this.isLoading = true;
     }
     this.errorMessage = '';
-    const res: RepoResponse<TopicDetailData | null> = await BangumiRepository.fetchTopicDetail(this.topicType, id);
+    const res: RepoResponse<TopicDetailData | null> =
+      await BangumiRepository.fetchTopicDetail(this.topicType, id, this.session.webCookie);
     if (seq !== this.loadSeq) {
       return;
     }
@@ -326,7 +422,7 @@ export struct SubjectTopicSheetContent {
       }
       this.detail = res.data;
       BangumiRepository.saveCachedJson<TopicDetailData>(cacheKey, res.data);
-    } else if (this.detail.content.length === 0 && this.detail.replies.length === 0) {
+    } else if (!this.hasMainContent() && this.detail.replies.length === 0) {
       this.errorMessage = res.errorMessage;
     }
     this.isLoading = false;
@@ -362,11 +458,23 @@ export struct SubjectTopicSheetContent {
         }
         .width('100%')
 
-        Text(reply.content)
-          .fontSize(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14))
-          .fontColor($r('app.color.text_secondary'))
-          .lineHeight(Math.round(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14) * 1.55))
-          .copyOption(CopyOptions.InApp)
+        BgmRichContentView({
+          contentHtml: reply.contentHtml ?? '',
+          fallbackText: reply.content,
+          baseFontSize: this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14),
+          lineHeightRatio: 1.55,
+          textColor: $r('app.color.text_secondary'),
+          onOpenLink: (url: string) => {
+            this.onOpenLink(url);
+          },
+          onOpenImages: (items: ImageViewerItem[], idx: number) => {
+            this.openViewer(items, idx);
+          }
+        })
+
+        if ((reply.reactions ?? []).length > 0) {
+          BgmReactionsBar({ reactions: reply.reactions ?? [] })
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -418,25 +526,37 @@ export struct SubjectTopicSheetContent {
 
           Divider().strokeWidth(0.5).color($r('app.color.border_subtle'))
 
-          if (this.isLoading && this.detail.content.length === 0) {
+          if (this.isLoading && !this.hasMainContent()) {
             BgmSectionLoading({ message: '加载话题正文…', minHeight: 96 })
-          } else if (this.errorMessage.length > 0 && this.detail.content.length === 0 && this.detail.replies.length === 0) {
+          } else if (this.errorMessage.length > 0 && !this.hasMainContent() && this.detail.replies.length === 0) {
             BgmErrorView({
               message: this.errorMessage,
               onRetry: () => {
                 this.loadTopic(this.topicId);
               }
             })
-          } else if (this.detail.content.length > 0) {
-            Text(this.detail.content)
-              .fontSize(this.session.settings.scaledReaderFont(14))
-              .fontColor($r('app.color.text_primary'))
-              .lineHeight(Math.round(this.session.settings.scaledReaderFont(14) * 1.6))
-              .copyOption(CopyOptions.InApp)
+          } else if (this.hasMainContent()) {
+            BgmRichContentView({
+              contentHtml: this.detail.contentHtml ?? '',
+              fallbackText: this.detail.content,
+              baseFontSize: this.session.settings.scaledReaderFont(14),
+              lineHeightRatio: 1.6,
+              textColor: $r('app.color.text_primary'),
+              onOpenLink: (url: string) => {
+                this.onOpenLink(url);
+              },
+              onOpenImages: (items: ImageViewerItem[], idx: number) => {
+                this.openViewer(items, idx);
+              }
+            })
           } else {
             Text(`（该话题主楼无正文或需在 ${this.session.settings.siteDomain} 网页端登录后查看完整内容）`)
               .fontSize(13)
               .fontColor($r('app.color.text_tertiary'))
+          }
+
+          if ((this.detail.reactions ?? []).length > 0) {
+            BgmReactionsBar({ reactions: this.detail.reactions ?? [] })
           }
         }
         .width('100%')
@@ -496,5 +616,8 @@ export struct SubjectTopicSheetContent {
     .contentEndOffset(DesignTokens.PAGE_MARGIN_BOTTOM + 12)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .bindContentCover($$this.showImageViewer, this.buildImageViewerModal(), {
+      modalTransition: ModalTransition.ALPHA
+    })
   }
 }

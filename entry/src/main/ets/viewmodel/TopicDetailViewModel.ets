@@ -1,5 +1,6 @@
 import { TopicDetailData } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
+import { AppSessionStore } from './AppSessionStore';
 
 @ObservedV2
 export class TopicDetailViewModel {
@@ -11,7 +12,9 @@ export class TopicDetailViewModel {
     this.errorMessage = '';
     const cacheKey: string = `topic_detail_${topicType}_${topicId}`;
     const cached: TopicDetailData | null = await BangumiRepository.loadCachedJsonAsync<TopicDetailData>(cacheKey);
-    if (cached !== null && ((cached.content ?? '').length > 0 || (cached.replies ?? []).length > 0)) {
+    const hasCachedBody: boolean = cached !== null &&
+      ((cached.content ?? '').length > 0 || (cached.contentHtml ?? '').length > 0 || (cached.replies ?? []).length > 0);
+    if (hasCachedBody && cached !== null) {
       this.detail = cached;
       if (this.detail.title.length === 0) {
         this.detail.title = titleHint;
@@ -29,8 +32,10 @@ export class TopicDetailViewModel {
       this.detail = placeholder;
     }
 
-    this.isLoading = this.detail.content.length === 0 && this.detail.replies.length === 0;
-    const res: RepoResponse<TopicDetailData | null> = await BangumiRepository.fetchTopicDetail(topicType, topicId);
+    const hasBody: boolean = this.detail.content.length > 0 || (this.detail.contentHtml ?? '').length > 0;
+    this.isLoading = !hasBody && this.detail.replies.length === 0;
+    const cookie: string = AppSessionStore.getInstance().webCookie;
+    const res: RepoResponse<TopicDetailData | null> = await BangumiRepository.fetchTopicDetail(topicType, topicId, cookie);
     if (res.ok && res.data !== null) {
       if (res.data.title.length === 0) {
         res.data.title = titleHint;
@@ -40,7 +45,7 @@ export class TopicDetailViewModel {
       }
       this.detail = res.data;
       BangumiRepository.saveCachedJson<TopicDetailData>(cacheKey, res.data);
-    } else if (this.detail.content.length === 0 && this.detail.replies.length === 0) {
+    } else if (!hasBody && this.detail.replies.length === 0) {
       this.errorMessage = res.errorMessage;
     }
     this.isLoading = false;

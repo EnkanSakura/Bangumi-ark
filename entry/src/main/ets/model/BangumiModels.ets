@@ -618,6 +618,14 @@ export class RakuenTopicItem {
   webUrl: string = '';
 }
 
+export class ReactionItem {
+  value: string = '';
+  emojiUrl: string = '';
+  label: string = '';
+  count: number = 0;
+  selected: boolean = false;
+}
+
 export class TopicReplyItem {
   postId: string = '';
   floorText: string = '';
@@ -626,6 +634,8 @@ export class TopicReplyItem {
   timeText: string = '';
   content: string = '';
   isSubReply: boolean = false;
+  contentHtml?: string;
+  reactions?: ReactionItem[];
 }
 
 export class TopicDetailData {
@@ -639,6 +649,8 @@ export class TopicDetailData {
   content: string = '';
   webUrl: string = '';
   replies: TopicReplyItem[] = [];
+  contentHtml?: string;
+  reactions?: ReactionItem[];
 }
 
 export class EpisodeDiscussionData {
@@ -942,6 +954,8 @@ export class BlogDetailData {
   subjectTitle: string = '';
   webUrl: string = '';
   replies: TopicReplyItem[] = [];
+  contentHtml?: string;
+  reactions?: ReactionItem[];
 }
 
 export class GroupTopicSummary {

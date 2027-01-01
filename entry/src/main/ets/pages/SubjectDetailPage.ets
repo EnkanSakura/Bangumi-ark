@@ -23,6 +23,8 @@ import {
 } from '../model/BangumiModels';
 import { HtmlParser } from '../utils/HtmlParser';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { openRichLink } from '../utils/RichLinkNavigator';
+import { RichContentParser, RichLinkTarget } from '../utils/RichContentParser';
 import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { CardRectSnapshot, LongTakeTransform, LongTakeTransitionManager } from '../utils/LongTakeTransition';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
@@ -1078,7 +1080,14 @@ struct SubjectDetailPage {
           SubjectBlogSheetContent({
             blogId: this.readerBlog.id,
             titleHint: this.readerBlog.title,
-            authorHint: this.readerBlog.authorName
+            authorHint: this.readerBlog.authorName,
+            onOpenLink: (url: string) => {
+              const target: RichLinkTarget = RichContentParser.classifyLink(url, this.session.settings.webBaseUrl());
+              if (target.kind !== 'external' && target.kind !== 'none') {
+                this.showReaderSheet = false;
+              }
+              openRichLink(url, this.navPathStack, this.session);
+            }
           })
         } else {
           SubjectTopicSheetContent({
@@ -1086,7 +1095,14 @@ struct SubjectDetailPage {
             topicType: 'subject',
             titleHint: this.readerTopic.title,
             sourceHint: this.vm.subject.displayTitle(this.session.settings.titleLanguage),
-            webUrl: this.readerTopic.webUrl
+            webUrl: this.readerTopic.webUrl,
+            onOpenLink: (url: string) => {
+              const target: RichLinkTarget = RichContentParser.classifyLink(url, this.session.settings.webBaseUrl());
+              if (target.kind !== 'external' && target.kind !== 'none') {
+                this.showReaderSheet = false;
+              }
+              openRichLink(url, this.navPathStack, this.session);
+            }
           })
         }
       }

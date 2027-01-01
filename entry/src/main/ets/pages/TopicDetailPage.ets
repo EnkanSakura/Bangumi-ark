@@ -2,11 +2,14 @@ import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit'
 import { DesignTokens } from '../common/DesignTokens';
 import { TopicDetailRouteParam, TopicReplyItem } from '../model/BangumiModels';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { openRichLink } from '../utils/RichLinkNavigator';
 import { TimeFormatHelper } from '../utils/TimeFormatHelper';
 import { AppSessionStore } from '../viewmodel/AppSessionStore';
 import { TopicDetailViewModel } from '../viewmodel/TopicDetailViewModel';
 import { BgmEmptyView, BgmErrorView, BgmSectionLoading } from '../views/components/CommonComponents';
 import { BgmNetworkImage } from '../views/components/BgmNetworkImage';
+import { BgmReactionsBar, BgmRichContentView } from '../views/components/BgmRichContentView';
+import { ImageViewer, ImageViewerItem } from '../views/components/ImageViewer';
 
 @Builder
 export function TopicDetailPageBuilder() {
@@ -19,6 +22,33 @@ struct TopicDetailPage {
   private scroller: Scroller = new Scroller();
   @Local session: AppSessionStore = AppSessionStore.getInstance();
   private vm: TopicDetailViewModel = new TopicDetailViewModel();
+  @Local showImageViewer: boolean = false;
+  @Local viewerImages: ImageViewerItem[] = [];
+  @Local viewerInitialIndex: number = 0;
+
+  @Builder
+  private buildImageViewerModal() {
+    ImageViewer({
+      images: this.viewerImages,
+      initialIndex: this.viewerInitialIndex,
+      onClose: () => {
+        this.showImageViewer = false;
+      }
+    })
+  }
+
+  private openViewer(items: ImageViewerItem[], index: number): void {
+    if (items.length === 0) {
+      return;
+    }
+    this.viewerImages = items;
+    this.viewerInitialIndex = index;
+    this.showImageViewer = true;
+  }
+
+  private hasMainContent(): boolean {
+    return this.vm.detail.content.length > 0 || (this.vm.detail.contentHtml ?? '').length > 0;
+  }
 
   private baseReaderSidePadding(): number {
     const margin: number = DesignTokens.pageMargin(this.session.contentBreakpoint);
@@ -71,17 +101,30 @@ struct TopicDetailPage {
       }
       .width('100%')
 
-      if (this.vm.isLoading && this.vm.detail.content.length === 0) {
+      if (this.vm.isLoading && !this.hasMainContent()) {
         BgmSectionLoading({ message: '加载话题正文…', minHeight: 72 })
-      } else if (this.vm.detail.content.length > 0) {
-        Text(this.vm.detail.content)
-          .fontSize(this.session.settings.scaledReaderFont(14))
-          .fontColor($r('app.color.text_primary'))
-          .lineHeight(Math.round(this.session.settings.scaledReaderFont(14) * 1.6))
+      } else if (this.hasMainContent()) {
+        BgmRichContentView({
+          contentHtml: this.vm.detail.contentHtml ?? '',
+          fallbackText: this.vm.detail.content,
+          baseFontSize: this.session.settings.scaledReaderFont(14),
+          lineHeightRatio: 1.6,
+          textColor: $r('app.color.text_primary'),
+          onOpenLink: (url: string) => {
+            openRichLink(url, this.navPathStack, this.session);
+          },
+          onOpenImages: (items: ImageViewerItem[], idx: number) => {
+            this.openViewer(items, idx);
+          }
+        })
       } else {
         Text(`（该话题主楼无正文或需在 ${this.session.settings.siteDomain} 网页端登录后查看完整内容）`)
           .fontSize(13)
           .fontColor($r('app.color.text_tertiary'))
+      }
+
+      if ((this.vm.detail.reactions ?? []).length > 0) {
+        BgmReactionsBar({ reactions: this.vm.detail.reactions ?? [] })
       }
     }
     .width('100%')
@@ -119,10 +162,23 @@ struct TopicDetailPage {
         }
         .width('100%')
 
-        Text(reply.content)
-          .fontSize(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14))
-          .fontColor($r('app.color.text_secondary'))
-          .lineHeight(Math.round(this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14) * 1.55))
+        BgmRichContentView({
+          contentHtml: reply.contentHtml ?? '',
+          fallbackText: reply.content,
+          baseFontSize: this.session.settings.scaledReaderFont(reply.isSubReply ? 13 : 14),
+          lineHeightRatio: 1.55,
+          textColor: $r('app.color.text_secondary'),
+          onOpenLink: (url: string) => {
+            openRichLink(url, this.navPathStack, this.session);
+          },
+          onOpenImages: (items: ImageViewerItem[], idx: number) => {
+            this.openViewer(items, idx);
+          }
+        })
+
+        if ((reply.reactions ?? []).length > 0) {
+          BgmReactionsBar({ reactions: reply.reactions ?? [] })
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -210,6 +266,9 @@ struct TopicDetailPage {
       .height('100%')
       .alignItems(HorizontalAlign.Center)
       .backgroundColor($r('app.color.bg_canvas'))
+      .bindContentCover($$this.showImageViewer, this.buildImageViewerModal(), {
+        modalTransition: ModalTransition.ALPHA
+      })
     }
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .titleBar({
