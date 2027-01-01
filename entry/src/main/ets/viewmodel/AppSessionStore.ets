@@ -6,6 +6,7 @@ import { LocalTrackedRecord, UserProfile } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
 import { AppSettings, WebDavConfig } from '../model/AppSettings';
 import { LocalDatabase } from '../utils/LocalDatabase';
+import { OriginalImageCache } from '../utils/OriginalImageCache';
 import { PreferencesStore, PrefKeys } from '../utils/PreferencesStore';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
 import { HttpClient } from '../utils/HttpClient';
@@ -143,7 +144,7 @@ export class AppSessionStore {
   }
 
   syncSystemBarColor(): void {
-    if (this.mainWindow === null || deviceInfo.deviceType === '2in1') {
+    if (this.mainWindow === null) {
       return;
     }
     const dark: boolean = this.isEffectiveDarkMode();
@@ -403,7 +404,10 @@ export class AppSessionStore {
   }
 
   async clearImageCacheAsync(): Promise<void> {
-    await ProxyImageLoader.clearCache();
+    await Promise.all([
+      ProxyImageLoader.clearCache(),
+      OriginalImageCache.clearAll()
+    ]);
     this.settingsVersion = this.settingsVersion + 1;
   }
 
@@ -474,6 +478,7 @@ export class AppSessionStore {
     HttpClient.resetApiCacheCount();
     await Promise.all([
       ProxyImageLoader.clearCache(),
+      OriginalImageCache.clearAll(),
       ResponseCacheStore.clearAll()
     ]);
     this.settingsVersion = this.settingsVersion + 1;
@@ -492,6 +497,7 @@ export class AppSessionStore {
       LocalDatabase.clearLocalTracked(),
       LocalDatabase.clearSearchHistory(),
       ProxyImageLoader.clearCache(),
+      OriginalImageCache.clearAll(),
       ResponseCacheStore.clearAll(),
       PreferencesStore.remove(PrefKeys.LOCAL_TRACKED),
       PreferencesStore.remove(PrefKeys.SEARCH_HISTORY)

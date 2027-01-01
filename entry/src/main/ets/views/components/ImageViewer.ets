@@ -1,21 +1,24 @@
 import { common } from '@kit.AbilityKit';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
-import { uiMaterial } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { systemShare } from '@kit.ShareKit';
-import { ImmersiveHelper } from '../../utils/ImmersiveHelper';
+import { OriginalImageCache } from '../../utils/OriginalImageCache';
 import { ProxyImageLoader } from '../../utils/ProxyImageLoader';
 import { ResponseCacheStore } from '../../utils/ResponseCacheStore';
 import { AppSessionStore } from '../../viewmodel/AppSessionStore';
 
+const LOG_DOMAIN: number = 0x0B60;
+const LOG_TAG: string = 'BgmImgViewer';
 const VIEWER_CACHE_DIR_NAME: string = 'bgm_hd_share';
 const VIEWER_MIN_SCALE: number = 1;
 const VIEWER_MAX_SCALE: number = 4;
 const VIEWER_ZOOM_LOCK_THRESHOLD: number = 1.02;
 const VIEWER_DOUBLE_TAP_SCALE: number = 2;
+const VIEWER_ACTION_ORIGINAL_TIMEOUT_MS: number = 8000;
 
 export interface ImageViewerItem {
   previewUrl: string;
@@ -156,7 +159,8 @@ async function writeViewerTempFile(
   urlHint: string,
   titleHint: string
 ): Promise<string> {
-  const dir: string = `${ctx.cacheDir}/${VIEWER_CACHE_DIR_NAME}`;
+  const configuredDir: string = OriginalImageCache.getTempShareDir();
+  const dir: string = configuredDir.length > 0 ? configuredDir : `${ctx.cacheDir}/${VIEWER_CACHE_DIR_NAME}`;
   try {
     const exists: boolean = await fileIo.access(dir);
     if (!exists) {
@@ -189,6 +193,8 @@ struct ImageViewerSlide {
   @Param getOriginalBytes: (idx: number) => ArrayBuffer | null = (_idx: number) => null;
   @Event onPreviewLoaded: (idx: number, bytes: ArrayBuffer, activeUrl: string, tempUri: string) => void =
     (_idx: number, _bytes: ArrayBuffer, _activeUrl: string, _tempUri: string) => {};
+  @Event onCachedOriginalLoaded: (idx: number, bytes: ArrayBuffer, originalUrl: string, tempUri: string) => void =
+    (_idx: number, _bytes: ArrayBuffer, _originalUrl: string, _tempUri: string) => {};
   @Event onSingleTap: () => void = () => {};
   @Event onZoomStateChange: (idx: number, zoomed: boolean) => void = (_idx: number, _zoomed: boolean) => {};
 
@@ -266,6 +272,41 @@ struct ImageViewerSlide {
   private async loadPreview(): Promise<void> {
     this.isLoading = true;
     this.errorMsg = '';
+
+    // B1: probe OriginalImageCache first (memory -> disk) so reopening skips preview & network completely.
+    if (hasDistinctOriginalUrl(this.item)) {
+      const origUrl: string = this.item.originalUrl ?? '';
+      const cachedOrig: ArrayBuffer | null = await OriginalImageCache.getCached(origUrl);
+      if (!this.isAlive) {
+        return;
+      }
+      if (cachedOrig !== null && cachedOrig.byteLength > 0) {
+        const origDecoded: image.PixelMap | null = await ProxyImageLoader.decodePixelMap(cachedOrig, 0);
+        if (!this.isAlive) {
+          if (origDecoded !== null) {
+            try {
+              origDecoded.release();
+            } catch (e) {
+              // Ignore release failure
+            }
+          }
+          return;
+        }
+        if (origDecoded !== null) {
+          hilog.info(LOG_DOMAIN, LOG_TAG, 'Slide %{public}d hit cached original (%{public}d bytes)', this.slideIndex, cachedOrig.byteLength);
+          this.replacePixelMap(origDecoded);
+          this.isLoading = false;
+          const origDragUri: string = await this.prepareDragUri(cachedOrig, origUrl);
+          if (!this.isAlive) {
+            return;
+          }
+          this.readyDragUri = origDragUri;
+          this.onCachedOriginalLoaded(this.slideIndex, cachedOrig, origUrl, origDragUri);
+          return;
+        }
+      }
+    }
+
     const primaryUrl: string = this.item.previewUrl.length > 0
       ? this.item.previewUrl
       : (this.item.originalUrl ?? '');
@@ -577,12 +618,39 @@ export struct ImageViewer {
     }
   }
 
-  private buildControlMaterial(): uiMaterial.Material | undefined {
-    return ImmersiveHelper.buildTitleBarControlMaterial(
-      this.session.settings.materialStyle,
-      true,
-      '#6618181A'
-    );
+  private isGlassEnabled(): boolean {
+    return this.session.settings.materialStyle !== 'off';
+  }
+
+  private viewerBlurStyle(): BlurStyle {
+    return this.session.settings.materialStyle === 'regular' ? BlurStyle.Regular : BlurStyle.Thin;
+  }
+
+  private viewerBlurOptions(): BackgroundBlurStyleOptions {
+    const styleKey: string = this.session.settings.materialStyle;
+    const scale: number = styleKey === 'ultra_thin' ? 0.65 : (styleKey === 'regular' ? 1.0 : 0.85);
+    const opts: BackgroundBlurStyleOptions = {
+      colorMode: ThemeColorMode.DARK,
+      adaptiveColor: AdaptiveColor.AVERAGE,
+      scale: scale,
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE
+    };
+    return opts;
+  }
+
+  private glassFillColor(): string {
+    const styleKey: string = this.session.settings.materialStyle;
+    if (styleKey === 'ultra_thin') {
+      return '#2E202024';
+    }
+    if (styleKey === 'regular') {
+      return '#521E1E22';
+    }
+    return '#3D202024';
+  }
+
+  private glassRimColor(): string {
+    return '#47FFFFFF';
   }
 
   private handlePreviewLoaded(idx: number, bytes: ArrayBuffer, activeUrl: string, tempUri: string): void {
@@ -590,6 +658,21 @@ export struct ImageViewer {
     entry.previewBytes = bytes;
     entry.previewUrl = activeUrl;
     if (tempUri.length > 0 && !entry.isOriginalLoaded) {
+      entry.tempUri = tempUri;
+    }
+    if (idx === this.currentIndex) {
+      this.syncActiveStatus();
+    }
+  }
+
+  private handleCachedOriginalLoaded(idx: number, bytes: ArrayBuffer, originalUrl: string, tempUri: string): void {
+    const entry: ViewerAssetEntry = this.getOrCreateEntry(idx);
+    entry.originalBytes = bytes;
+    entry.originalUrl = originalUrl;
+    entry.isOriginalLoaded = true;
+    entry.isLoadingOriginal = false;
+    entry.originalError = false;
+    if (tempUri.length > 0) {
       entry.tempUri = tempUri;
     }
     if (idx === this.currentIndex) {
@@ -636,7 +719,7 @@ export struct ImageViewer {
       this.syncActiveStatus();
     }
 
-    const bytes: ArrayBuffer | null = await ProxyImageLoader.loadRawBytes(targetUrl);
+    const bytes: ArrayBuffer | null = await OriginalImageCache.load(targetUrl);
     if (!this.isAlive) {
       return false;
     }
@@ -664,7 +747,34 @@ export struct ImageViewer {
     return true;
   }
 
-  private async resolveActionBytes(idx: number): Promise<ArrayBuffer | null> {
+  private async awaitOriginalWithTimeout(idx: number, timeoutMs: number): Promise<ArrayBuffer | null> {
+    let timerId: number = -1;
+    const timeoutPromise: Promise<boolean> = new Promise<boolean>((resolve: (value: boolean) => void) => {
+      timerId = setTimeout(() => {
+        timerId = -1;
+        resolve(false);
+      }, timeoutMs);
+    });
+    const fetchPromise: Promise<boolean> = this.loadOriginalForIndex(idx, false);
+    let ok: boolean = false;
+    try {
+      ok = await Promise.race<boolean>([fetchPromise, timeoutPromise]);
+    } finally {
+      if (timerId >= 0) {
+        clearTimeout(timerId);
+        timerId = -1;
+      }
+    }
+    if (ok) {
+      const refreshed: ViewerAssetEntry | undefined = this.assetMap.get(idx);
+      if (refreshed?.originalBytes !== null && refreshed?.originalBytes !== undefined) {
+        return refreshed.originalBytes;
+      }
+    }
+    return null;
+  }
+
+  private async resolveActionBytes(idx: number, timeoutMs: number = VIEWER_ACTION_ORIGINAL_TIMEOUT_MS): Promise<ArrayBuffer | null> {
     const item: ImageViewerItem | undefined = this.images[idx];
     const entry: ViewerAssetEntry | undefined = this.assetMap.get(idx);
     if (hasDistinctOriginalUrl(item)) {
@@ -672,12 +782,9 @@ export struct ImageViewer {
         return entry.originalBytes;
       }
       this.showToast('正在获取原图…');
-      const ok: boolean = await this.loadOriginalForIndex(idx, false);
-      if (ok) {
-        const refreshed: ViewerAssetEntry | undefined = this.assetMap.get(idx);
-        if (refreshed?.originalBytes !== null && refreshed?.originalBytes !== undefined) {
-          return refreshed.originalBytes;
-        }
+      const originalBytes: ArrayBuffer | null = await this.awaitOriginalWithTimeout(idx, timeoutMs);
+      if (originalBytes !== null) {
+        return originalBytes;
       }
     }
     return this.assetMap.get(idx)?.previewBytes ?? null;
@@ -736,12 +843,24 @@ export struct ImageViewer {
         title: `bgm_${hash}_${Date.now()}`
       };
       const helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(ctx);
-      const destUri: string = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, ext, createOpts);
-      const destFile: fileIo.File = await fileIo.open(destUri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
       try {
-        await fileIo.write(destFile.fd, bytes);
+        const changeRequest: photoAccessHelper.MediaAssetChangeRequest =
+          photoAccessHelper.MediaAssetChangeRequest.createAssetRequest(
+            ctx,
+            photoAccessHelper.PhotoType.IMAGE,
+            ext,
+            createOpts
+          );
+        changeRequest.addResource(photoAccessHelper.ResourceType.IMAGE_RESOURCE, bytes);
+        await helper.applyChanges(changeRequest);
       } finally {
-        await fileIo.close(destFile);
+        try {
+          helper.release().catch(() => {
+            // Ignore PhotoAccessHelper release failure
+          });
+        } catch (releaseErr) {
+          // Ignore synchronous release failure
+        }
       }
       this.showToast('已保存到相册');
     } catch (error) {
@@ -842,9 +961,24 @@ export struct ImageViewer {
   }
 
   @Builder
-  private buildControlsOverlay() {
-    // Top-left back button
-    Row() {
+  private buildBackButton() {
+    if (this.isGlassEnabled()) {
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolGlyph($r('sys.symbol.chevron_left'))
+          .fontSize(20)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(['#FFFFFF'])
+      }
+      .width(42)
+      .height(42)
+      .backgroundColor(this.glassFillColor())
+      .backgroundBlurStyle(this.viewerBlurStyle(), this.viewerBlurOptions())
+      .border({ width: 0.6, color: this.glassRimColor() })
+      .shadow({ radius: 10, color: '#33000000', offsetX: 0, offsetY: 2 })
+      .onClick(() => {
+        this.onClose();
+      })
+    } else {
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
         SymbolGlyph($r('sys.symbol.chevron_left'))
           .fontSize(20)
@@ -855,33 +989,49 @@ export struct ImageViewer {
       .height(42)
       .backgroundColor('#6618181A')
       .border({ width: 0.5, color: '#2EFFFFFF' })
-      .systemMaterial(this.buildControlMaterial())
       .onClick(() => {
         this.onClose();
       })
     }
-    .width('100%')
-    .padding({ left: this.leftControlPadding(), top: this.topControlPadding() })
-    .position({ x: 0, y: 0 })
-    .hitTestBehavior(HitTestMode.Transparent)
+  }
 
-    // Bottom bar: left (counter + original), right (Save + Share)
-    Row() {
-      Row({ space: 8 }) {
-        Row() {
-          Text(formatViewerCounter(this.currentIndex, this.images.length))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
-        }
-        .height(36)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(18)
-        .backgroundColor('#6618181A')
-        .border({ width: 0.5, color: '#2EFFFFFF' })
-        .systemMaterial(this.buildControlMaterial())
-        .alignItems(VerticalAlign.Center)
+  @Builder
+  private buildCounterPill() {
+    if (this.isGlassEnabled()) {
+      Row() {
+        Text(formatViewerCounter(this.currentIndex, this.images.length))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+      }
+      .height(36)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(18)
+      .backgroundColor(this.glassFillColor())
+      .backgroundBlurStyle(this.viewerBlurStyle(), this.viewerBlurOptions())
+      .border({ width: 0.6, color: this.glassRimColor() })
+      .shadow({ radius: 10, color: '#33000000', offsetX: 0, offsetY: 2 })
+      .alignItems(VerticalAlign.Center)
+    } else {
+      Row() {
+        Text(formatViewerCounter(this.currentIndex, this.images.length))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+      }
+      .height(36)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(18)
+      .backgroundColor('#6618181A')
+      .border({ width: 0.5, color: '#2EFFFFFF' })
+      .alignItems(VerticalAlign.Center)
+    }
+  }
 
+  @Builder
+  private buildOriginalPill() {
+    if (this.activeHasDistinctOriginal && !this.activeOriginalLoaded) {
+      if (this.isGlassEnabled()) {
         Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
           Row({ space: 6 }) {
             if (this.activeOriginalLoading) {
@@ -893,69 +1043,186 @@ export struct ImageViewer {
             Text(this.originalButtonText())
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.activeHasDistinctOriginal && !this.activeOriginalLoaded ? '#FFFFFF' : '#B3FFFFFF')
+              .fontColor('#FFFFFF')
+          }
+        }
+        .height(36)
+        .padding({ left: 14, right: 14 })
+        .backgroundColor(this.glassFillColor())
+        .backgroundBlurStyle(this.viewerBlurStyle(), this.viewerBlurOptions())
+        .border({ width: 0.6, color: this.glassRimColor() })
+        .shadow({ radius: 10, color: '#33000000', offsetX: 0, offsetY: 2 })
+        .enabled(!this.activeOriginalLoading)
+        .onClick(() => {
+          this.loadOriginalForIndex(this.currentIndex, true);
+        })
+      } else {
+        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Row({ space: 6 }) {
+            if (this.activeOriginalLoading) {
+              LoadingProgress()
+                .width(14)
+                .height(14)
+                .color('#FFFFFF')
+            }
+            Text(this.originalButtonText())
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
           }
         }
         .height(36)
         .padding({ left: 14, right: 14 })
         .backgroundColor('#6618181A')
         .border({ width: 0.5, color: '#2EFFFFFF' })
-        .systemMaterial(this.buildControlMaterial())
-        .enabled(this.activeHasDistinctOriginal && !this.activeOriginalLoaded && !this.activeOriginalLoading)
+        .enabled(!this.activeOriginalLoading)
         .onClick(() => {
           this.loadOriginalForIndex(this.currentIndex, true);
         })
+      }
+    } else if (this.isGlassEnabled()) {
+      // Render loaded/static original badge as a regular Row so it never gets disabled opacity wash-out.
+      Row() {
+        Text(this.originalButtonText())
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#F0FFFFFF')
+      }
+      .height(36)
+      .padding({ left: 14, right: 14 })
+      .borderRadius(18)
+      .backgroundColor(this.glassFillColor())
+      .backgroundBlurStyle(this.viewerBlurStyle(), this.viewerBlurOptions())
+      .border({ width: 0.6, color: this.glassRimColor() })
+      .shadow({ radius: 10, color: '#33000000', offsetX: 0, offsetY: 2 })
+      .alignItems(VerticalAlign.Center)
+    } else {
+      Row() {
+        Text(this.originalButtonText())
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#F0FFFFFF')
+      }
+      .height(36)
+      .padding({ left: 14, right: 14 })
+      .borderRadius(18)
+      .backgroundColor('#6618181A')
+      .border({ width: 0.5, color: '#2EFFFFFF' })
+      .alignItems(VerticalAlign.Center)
+    }
+  }
+
+  @Builder
+  private buildSaveCircleButton() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.isGlassEnabled()) {
+        // Real-time frosted glass backdrop behind security SaveButton (alpha=0x1A minimum on top layer).
+        Row()
+          .width(42)
+          .height(42)
+          .borderRadius(21)
+          .backgroundColor(this.glassFillColor())
+          .backgroundBlurStyle(this.viewerBlurStyle(), this.viewerBlurOptions())
+          .border({ width: 0.6, color: this.glassRimColor() })
+          .shadow({ radius: 10, color: '#33000000', offsetX: 0, offsetY: 2 })
+          .hitTestBehavior(HitTestMode.None)
+
+        SaveButton({
+          icon: SaveIconStyle.LINES,
+          buttonType: ButtonType.Circle
+        })
+          .width(42)
+          .height(42)
+          .iconSize(20)
+          .iconColor('#FFFFFF')
+          .backgroundColor('#1A000000')
+          .enabled(!this.isBusyAction)
+          .userCancelEvent(true)
+          .onClick((_event: ClickEvent, result: SaveButtonOnClickResult, error?: BusinessError<void>) => {
+            this.handleSaveButtonClick(result, error);
+          })
+      } else {
+        SaveButton({
+          icon: SaveIconStyle.LINES,
+          buttonType: ButtonType.Circle
+        })
+          .width(42)
+          .height(42)
+          .iconSize(20)
+          .iconColor('#FFFFFF')
+          .backgroundColor('#6618181A')
+          .borderWidth(0.5)
+          .borderColor('#2EFFFFFF')
+          .enabled(!this.isBusyAction)
+          .userCancelEvent(true)
+          .onClick((_event: ClickEvent, result: SaveButtonOnClickResult, error?: BusinessError<void>) => {
+            this.handleSaveButtonClick(result, error);
+          })
+      }
+    }
+    .width(42)
+    .height(42)
+  }
+
+  @Builder
+  private buildShareCircleButton() {
+    if (this.isGlassEnabled()) {
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolGlyph($r('sys.symbol.share'))
+          .fontSize(19)
+          .fontColor(['#FFFFFF'])
+      }
+      .width(42)
+      .height(42)
+      .backgroundColor(this.glassFillColor())
+      .backgroundBlurStyle(this.viewerBlurStyle(), this.viewerBlurOptions())
+      .border({ width: 0.6, color: this.glassRimColor() })
+      .shadow({ radius: 10, color: '#33000000', offsetX: 0, offsetY: 2 })
+      .enabled(!this.isBusyAction)
+      .onClick(() => {
+        this.handleShareCurrentImage();
+      })
+    } else {
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolGlyph($r('sys.symbol.share'))
+          .fontSize(19)
+          .fontColor(['#FFFFFF'])
+      }
+      .width(42)
+      .height(42)
+      .backgroundColor('#6618181A')
+      .border({ width: 0.5, color: '#2EFFFFFF' })
+      .enabled(!this.isBusyAction)
+      .onClick(() => {
+        this.handleShareCurrentImage();
+      })
+    }
+  }
+
+  @Builder
+  private buildControlsOverlay() {
+    // Top-left back button
+    Row() {
+      this.buildBackButton()
+    }
+    .width('100%')
+    .padding({ left: this.leftControlPadding(), top: this.topControlPadding() })
+    .position({ x: 0, y: 0 })
+    .hitTestBehavior(HitTestMode.Transparent)
+
+    // Bottom bar: left (counter + original), right (Save + Share)
+    Row() {
+      Row({ space: 8 }) {
+        this.buildCounterPill()
+        this.buildOriginalPill()
       }
       .alignItems(VerticalAlign.Center)
 
       Blank()
 
       Row({ space: 10 }) {
-        // Security SaveButton layered over matching immersive circular backdrop.
-        Stack({ alignContent: Alignment.Center }) {
-          Row()
-            .width(42)
-            .height(42)
-            .borderRadius(21)
-            .backgroundColor('#4018181A')
-            .border({ width: 0.5, color: '#2EFFFFFF' })
-            .systemMaterial(this.buildControlMaterial())
-            .hitTestBehavior(HitTestMode.None)
-
-          SaveButton({
-            icon: SaveIconStyle.LINES,
-            buttonType: ButtonType.Circle
-          })
-            .width(42)
-            .height(42)
-            .iconSize(20)
-            .iconColor('#FFFFFF')
-            .backgroundColor('#4D18181A')
-            .borderWidth(0.5)
-            .borderColor('#2EFFFFFF')
-            .enabled(!this.isBusyAction)
-            .userCancelEvent(true)
-            .onClick((_event: ClickEvent, result: SaveButtonOnClickResult, error?: BusinessError<void>) => {
-              this.handleSaveButtonClick(result, error);
-            })
-        }
-        .width(42)
-        .height(42)
-
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolGlyph($r('sys.symbol.share'))
-            .fontSize(19)
-            .fontColor(['#FFFFFF'])
-        }
-        .width(42)
-        .height(42)
-        .backgroundColor('#6618181A')
-        .border({ width: 0.5, color: '#2EFFFFFF' })
-        .systemMaterial(this.buildControlMaterial())
-        .enabled(!this.isBusyAction)
-        .onClick(() => {
-          this.handleShareCurrentImage();
-        })
+        this.buildSaveCircleButton()
+        this.buildShareCircleButton()
       }
       .alignItems(VerticalAlign.Center)
     }
@@ -998,6 +1265,9 @@ export struct ImageViewer {
                 getOriginalBytes: (targetIdx: number): ArrayBuffer | null => this.getOriginalBytesForSlide(targetIdx),
                 onPreviewLoaded: (loadedIdx: number, bytes: ArrayBuffer, activeUrl: string, tempUri: string) => {
                   this.handlePreviewLoaded(loadedIdx, bytes, activeUrl, tempUri);
+                },
+                onCachedOriginalLoaded: (loadedIdx: number, bytes: ArrayBuffer, origUrl: string, tempUri: string) => {
+                  this.handleCachedOriginalLoaded(loadedIdx, bytes, origUrl, tempUri);
                 },
                 onSingleTap: () => {
                   this.showControls = !this.showControls;

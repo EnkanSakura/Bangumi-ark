@@ -4,6 +4,7 @@ import { display, window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HttpClient } from '../utils/HttpClient';
 import { LocalDatabase } from '../utils/LocalDatabase';
+import { OriginalImageCache } from '../utils/OriginalImageCache';
 import { PreferencesStore } from '../utils/PreferencesStore';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
@@ -42,6 +43,7 @@ export default class EntryAbility extends UIAbility {
     // Set cache directories synchronously, then initialize Preferences, RelationalStore, and disk caches asynchronously.
     ResponseCacheStore.init(this.context.cacheDir, this.context.filesDir);
     ProxyImageLoader.init(this.context.cacheDir);
+    OriginalImageCache.init(this.context.cacheDir);
     PreferencesStore.init(this.context).then(async () => {
       session.restoreFromStorage();
       session.attachAbility(this.context, this.mainWindow);
@@ -59,6 +61,10 @@ export default class EntryAbility extends UIAbility {
       ResponseCacheStore.clearMemoryCache();
     });
     ProxyImageLoader.releaseMemoryCache();
+    OriginalImageCache.releaseMemoryCache();
+    OriginalImageCache.runEvictionAsync(false).catch(() => {
+      // Ignore background eviction error
+    });
   }
 
   onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
@@ -71,6 +77,7 @@ export default class EntryAbility extends UIAbility {
     ) {
       ResponseCacheStore.clearMemoryCache();
       ProxyImageLoader.releaseMemoryCache();
+      OriginalImageCache.releaseMemoryCache();
     }
     if (
       level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL ||
@@ -78,6 +85,9 @@ export default class EntryAbility extends UIAbility {
     ) {
       ResponseCacheStore.scheduleDeferredEviction(100);
       ProxyImageLoader.scheduleDeferredEviction(200);
+      OriginalImageCache.runEvictionAsync(true).catch(() => {
+        // Ignore critical eviction error
+      });
     }
   }
 
@@ -87,6 +97,10 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'EntryAbility onDestroy');
+    OriginalImageCache.releaseMemoryCache();
+    OriginalImageCache.runEvictionAsync(false).catch(() => {
+      // Ignore destroy eviction error
+    });
     this.cleanupWindowListeners();
   }
 

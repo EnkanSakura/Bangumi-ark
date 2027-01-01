@@ -33,7 +33,12 @@ import {
 import { HtmlParser } from '../main/ets/utils/HtmlParser';
 import { HttpClient } from '../main/ets/utils/HttpClient';
 import { ImmersiveHelper, ScrollHideDetector } from '../main/ets/utils/ImmersiveHelper';
-import { CacheMetaRecord } from '../main/ets/utils/LocalDatabase';
+import { CacheMetaRecord, OriginalImageMetaRecord } from '../main/ets/utils/LocalDatabase';
+import {
+  ORIG_CACHE_MAX_AGE_MS,
+  OriginalImageCache,
+  selectOriginalEvictionCandidates
+} from '../main/ets/utils/OriginalImageCache';
 import { ProxyImageLoader } from '../main/ets/utils/ProxyImageLoader';
 import {
   RESP_CACHE_MAX_MEMORY_ENTRIES,
@@ -1172,6 +1177,42 @@ export default function bangumiUnitTest() {
       expect(formatViewerBytesLabel(0)).assertEqual('原图');
       expect(formatViewerBytesLabel(112919)).assertEqual('原图 110 KB');
       expect(formatViewerBytesLabel(2 * 1024 * 1024)).assertEqual('原图 2.0 MB');
+    });
+
+    it('originalImageCacheEvictionAndKeysWork', 0, () => {
+      const k1: string = OriginalImageCache.cacheKeyForUrl('https://lain.bgm.tv/pic/cover/l/a.jpg');
+      const k2: string = OriginalImageCache.cacheKeyForUrl('https://lain.bgm.tv/pic/cover/l/b.jpg');
+      expect(k1 !== k2).assertTrue();
+      expect(OriginalImageCache.fileNameForKey(k1).endsWith('.orig')).assertTrue();
+
+      const now: number = 1000 * 60 * 60 * 24 * 10; // Day 10
+      const metas: OriginalImageMetaRecord[] = [
+        // Expired idle (> 7d)
+        new OriginalImageMetaRecord('expired', 'expired.orig', 500, 100, now - ORIG_CACHE_MAX_AGE_MS - 1000),
+        // Alive, oldest access
+        new OriginalImageMetaRecord('old', 'old.orig', 600, now - 5000, now - 4000),
+        // Alive, middle access
+        new OriginalImageMetaRecord('mid', 'mid.orig', 600, now - 3000, now - 2000),
+        // Alive, newest access
+        new OriginalImageMetaRecord('new', 'new.orig', 600, now - 1000, now - 500)
+      ];
+
+      // Max entries = 2, max bytes = 2000 -> evict expired + old
+      const evictedByCount: OriginalImageMetaRecord[] = selectOriginalEvictionCandidates(
+        metas, now, ORIG_CACHE_MAX_AGE_MS, 2, 2000
+      );
+      expect(evictedByCount.length).assertEqual(2);
+      expect(evictedByCount[0].cacheKey).assertEqual('expired');
+      expect(evictedByCount[1].cacheKey).assertEqual('old');
+
+      // Max entries = 10, max bytes = 1000 -> evict expired + old + mid (leave only new=600)
+      const evictedByBytes: OriginalImageMetaRecord[] = selectOriginalEvictionCandidates(
+        metas, now, ORIG_CACHE_MAX_AGE_MS, 10, 1000
+      );
+      expect(evictedByBytes.length).assertEqual(3);
+      expect(evictedByBytes[0].cacheKey).assertEqual('expired');
+      expect(evictedByBytes[1].cacheKey).assertEqual('old');
+      expect(evictedByBytes[2].cacheKey).assertEqual('mid');
     });
   });
 }

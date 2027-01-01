@@ -12,6 +12,8 @@ import { AppSettings, WebDavConfig } from '../model/AppSettings';
 import { CAPSULE_CATEGORY_OPTIONS, normalizeCapsuleCategory } from '../model/BangumiModels';
 import { HttpClient, PingResult } from '../utils/HttpClient';
 import { ImmersiveHelper } from '../utils/ImmersiveHelper';
+import { CacheMetaStats } from '../utils/LocalDatabase';
+import { OriginalImageCache } from '../utils/OriginalImageCache';
 import { ProxyImageLoader } from '../utils/ProxyImageLoader';
 import { ResponseCacheStore } from '../utils/ResponseCacheStore';
 import { SyncActionResult, WebDavSyncService } from '../utils/WebDavSyncService';
@@ -227,6 +229,8 @@ struct SettingsPage {
   @Local cachedImageKb: number = 0;
   @Local cachedImageDiskCount: number = 0;
   @Local cachedImageDiskKb: number = 0;
+  @Local cachedOrigImageCount: number = 0;
+  @Local cachedOrigImageKb: number = 0;
   @Local cachedApiCount: number = 0;
   @Local cachedApiFileCount: number = 0;
   @Local cachedApiKb: number = 0;
@@ -273,15 +277,18 @@ struct SettingsPage {
     Promise.all([
       ProxyImageLoader.getDiskCacheCountAsync(),
       ProxyImageLoader.getDiskCacheKbAsync(),
+      OriginalImageCache.getStatsAsync(),
       ResponseCacheStore.getEntryCountAsync(),
       ResponseCacheStore.getTotalSizeKbAsync(),
       this.session.getSearchHistoryCountAsync()
-    ]).then((vals: [number, number, number, number, number]) => {
+    ]).then((vals: [number, number, CacheMetaStats, number, number, number]) => {
       this.cachedImageDiskCount = vals[0];
       this.cachedImageDiskKb = vals[1];
-      this.cachedApiFileCount = vals[2];
-      this.cachedApiKb = vals[3];
-      this.cachedSearchCount = vals[4];
+      this.cachedOrigImageCount = vals[2].entryCount;
+      this.cachedOrigImageKb = Math.round(vals[2].totalBytes / 1024);
+      this.cachedApiFileCount = vals[3];
+      this.cachedApiKb = vals[4];
+      this.cachedSearchCount = vals[5];
     }).catch(() => {
       // Ignore stats query failure
     });
@@ -2390,6 +2397,9 @@ struct SettingsPage {
             Text(`代理图片磁盘：${this.cachedImageDiskCount} 份 (${this.formatStorageSize(this.cachedImageDiskKb)})`)
               .fontSize(13)
               .fontColor($r('app.color.text_secondary'))
+            Text(`原图缓存：${this.cachedOrigImageCount} 份 (${this.formatStorageSize(this.cachedOrigImageKb)})`)
+              .fontSize(13)
+              .fontColor($r('app.color.text_secondary'))
           }
           .alignItems(HorizontalAlign.Start)
           Button('清理图片缓存', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
@@ -3220,7 +3230,7 @@ struct SettingsPage {
                   SettingsCategoryRow({
                     iconRes: $r('sys.symbol.picture'),
                     title: '图片清晰度与缓存',
-                    summary: `${this.imageQualitySummary()} · 内存 ${this.cachedImageCount} 张 (${this.formatStorageSize(this.cachedImageKb)}) · 磁盘 ${this.cachedImageDiskCount} 份 (${this.formatStorageSize(this.cachedImageDiskKb)})`,
+                    summary: `${this.imageQualitySummary()} · 内存 ${this.cachedImageCount} 张 (${this.formatStorageSize(this.cachedImageKb)}) · 缩略图 ${this.cachedImageDiskCount} 份 (${this.formatStorageSize(this.cachedImageDiskKb)}) · 原图 ${this.cachedOrigImageCount} 份 (${this.formatStorageSize(this.cachedOrigImageKb)})`,
                     onTapRow: () => {
                       this.openSheet('media_cache');
                     }

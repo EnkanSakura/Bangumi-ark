@@ -8,9 +8,10 @@ import { PreferencesStore, PrefKeys } from './PreferencesStore';
 const LOG_DOMAIN: number = 0x0B60;
 const LOG_TAG: string = 'BgmLocalDb';
 const DB_NAME: string = 'bangumi_hmos.db';
-const DB_VERSION: number = 1;
+const DB_VERSION: number = 2;
 
 const TABLE_RESPONSE_CACHE_META: string = 'response_cache_meta';
+const TABLE_ORIGINAL_IMAGE_META: string = 'original_image_meta';
 const TABLE_LOCAL_TRACKED: string = 'local_tracked';
 const TABLE_SEARCH_HISTORY: string = 'search_history';
 
@@ -45,6 +46,28 @@ export class CacheMetaRecord {
     this.fileName = fileName;
     this.sizeBytes = sizeBytes;
     this.updatedAt = updatedAt;
+    this.lastAccessAt = lastAccessAt;
+  }
+}
+
+export class OriginalImageMetaRecord {
+  cacheKey: string = '';
+  fileName: string = '';
+  sizeBytes: number = 0;
+  createdAt: number = 0;
+  lastAccessAt: number = 0;
+
+  constructor(
+    cacheKey: string = '',
+    fileName: string = '',
+    sizeBytes: number = 0,
+    createdAt: number = 0,
+    lastAccessAt: number = 0
+  ) {
+    this.cacheKey = cacheKey;
+    this.fileName = fileName;
+    this.sizeBytes = sizeBytes;
+    this.createdAt = createdAt;
     this.lastAccessAt = lastAccessAt;
   }
 }
@@ -168,6 +191,23 @@ export class LocalDatabase {
         );
         await db.executeSql(
           `CREATE INDEX IF NOT EXISTS idx_search_history_time ON ${TABLE_SEARCH_HISTORY}(searched_at DESC)`
+        );
+      }
+      if (currentVersion < 2) {
+        await db.executeSql(
+          `CREATE TABLE IF NOT EXISTS ${TABLE_ORIGINAL_IMAGE_META} (` +
+            'cache_key TEXT PRIMARY KEY NOT NULL, ' +
+            'file_name TEXT NOT NULL, ' +
+            'size_bytes INTEGER NOT NULL, ' +
+            'created_at INTEGER NOT NULL, ' +
+            'last_access_at INTEGER NOT NULL' +
+            ')'
+        );
+        await db.executeSql(
+          `CREATE INDEX IF NOT EXISTS idx_orig_img_meta_access ON ${TABLE_ORIGINAL_IMAGE_META}(last_access_at)`
+        );
+        await db.executeSql(
+          `CREATE INDEX IF NOT EXISTS idx_orig_img_meta_created ON ${TABLE_ORIGINAL_IMAGE_META}(created_at)`
         );
       }
       db.commit();
@@ -510,6 +550,183 @@ export class LocalDatabase {
         return;
       }
       const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates(TABLE_RESPONSE_CACHE_META);
+      await db.delete(predicates);
+    });
+  }
+
+  // ==================== original_image_meta ====================
+
+  static async upsertOriginalImageMeta(record: OriginalImageMetaRecord): Promise<void> {
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return;
+    }
+    await LocalDatabase.enqueueWrite(async () => {
+      const db: relationalStore.RdbStore | null = LocalDatabase.store;
+      if (db === null) {
+        return;
+      }
+      const bucket: ValuesBucket = {
+        'cache_key': record.cacheKey,
+        'file_name': record.fileName,
+        'size_bytes': record.sizeBytes,
+        'created_at': record.createdAt,
+        'last_access_at': record.lastAccessAt
+      };
+      const insertPromise: Promise<number> = db.insert(
+        TABLE_ORIGINAL_IMAGE_META,
+        bucket,
+        relationalStore.ConflictResolution.ON_CONFLICT_REPLACE
+      );
+      await insertPromise;
+    });
+  }
+
+  static async touchOriginalImageAccess(cacheKey: string, accessedAtMs: number): Promise<void> {
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return;
+    }
+    await LocalDatabase.enqueueWrite(async () => {
+      const db: relationalStore.RdbStore | null = LocalDatabase.store;
+      if (db === null) {
+        return;
+      }
+      const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates(TABLE_ORIGINAL_IMAGE_META);
+      predicates.equalTo('cache_key', cacheKey);
+      const bucket: ValuesBucket = {
+        'last_access_at': accessedAtMs
+      };
+      await db.update(bucket, predicates);
+    });
+  }
+
+  static async getOriginalImageMeta(cacheKey: string): Promise<OriginalImageMetaRecord | null> {
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return null;
+    }
+    let rs: relationalStore.ResultSet | null = null;
+    try {
+      const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates(TABLE_ORIGINAL_IMAGE_META);
+      predicates.equalTo('cache_key', cacheKey);
+      rs = await LocalDatabase.store.query(
+        predicates,
+        ['cache_key', 'file_name', 'size_bytes', 'created_at', 'last_access_at']
+      );
+      if (rs.goToFirstRow()) {
+        return new OriginalImageMetaRecord(
+          rs.getString(rs.getColumnIndex('cache_key')),
+          rs.getString(rs.getColumnIndex('file_name')),
+          rs.getLong(rs.getColumnIndex('size_bytes')),
+          rs.getLong(rs.getColumnIndex('created_at')),
+          rs.getLong(rs.getColumnIndex('last_access_at'))
+        );
+      }
+      return null;
+    } catch (error) {
+      return null;
+    } finally {
+      LocalDatabase.closeResultSetSafe(rs);
+    }
+  }
+
+  static async getAllOriginalImageMetasOrderByAccessAsc(): Promise<OriginalImageMetaRecord[]> {
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return [];
+    }
+    let rs: relationalStore.ResultSet | null = null;
+    const out: OriginalImageMetaRecord[] = [];
+    try {
+      const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates(TABLE_ORIGINAL_IMAGE_META);
+      predicates.orderByAsc('last_access_at');
+      rs = await LocalDatabase.store.query(
+        predicates,
+        ['cache_key', 'file_name', 'size_bytes', 'created_at', 'last_access_at']
+      );
+      while (rs.goToNextRow()) {
+        out.push(new OriginalImageMetaRecord(
+          rs.getString(rs.getColumnIndex('cache_key')),
+          rs.getString(rs.getColumnIndex('file_name')),
+          rs.getLong(rs.getColumnIndex('size_bytes')),
+          rs.getLong(rs.getColumnIndex('created_at')),
+          rs.getLong(rs.getColumnIndex('last_access_at'))
+        ));
+      }
+      return out;
+    } catch (error) {
+      return out;
+    } finally {
+      LocalDatabase.closeResultSetSafe(rs);
+    }
+  }
+
+  static async getOriginalImageMetaStats(): Promise<CacheMetaStats> {
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return new CacheMetaStats(0, 0);
+    }
+    let rs: relationalStore.ResultSet | null = null;
+    try {
+      rs = await LocalDatabase.store.querySql(
+        `SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total_bytes FROM ${TABLE_ORIGINAL_IMAGE_META}`
+      );
+      if (rs.goToFirstRow()) {
+        const count: number = rs.getLong(rs.getColumnIndex('cnt'));
+        const totalBytes: number = rs.getLong(rs.getColumnIndex('total_bytes'));
+        return new CacheMetaStats(count, totalBytes);
+      }
+      return new CacheMetaStats(0, 0);
+    } catch (error) {
+      return new CacheMetaStats(0, 0);
+    } finally {
+      LocalDatabase.closeResultSetSafe(rs);
+    }
+  }
+
+  static async deleteOriginalImageMetaByKeys(keys: string[]): Promise<void> {
+    if (keys.length === 0) {
+      return;
+    }
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return;
+    }
+    await LocalDatabase.enqueueWrite(async () => {
+      const db: relationalStore.RdbStore | null = LocalDatabase.store;
+      if (db === null) {
+        return;
+      }
+      db.beginTransaction();
+      try {
+        for (let i: number = 0; i < keys.length; i++) {
+          const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates(TABLE_ORIGINAL_IMAGE_META);
+          predicates.equalTo('cache_key', keys[i]);
+          await db.delete(predicates);
+        }
+        db.commit();
+      } catch (error) {
+        try {
+          db.rollBack();
+        } catch (rbErr) {
+          // Ignore rollback failure
+        }
+      }
+    });
+  }
+
+  static async clearAllOriginalImageMeta(): Promise<void> {
+    const ready: boolean = await LocalDatabase.ensureReady();
+    if (!ready || LocalDatabase.store === null) {
+      return;
+    }
+    await LocalDatabase.enqueueWrite(async () => {
+      const db: relationalStore.RdbStore | null = LocalDatabase.store;
+      if (db === null) {
+        return;
+      }
+      const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates(TABLE_ORIGINAL_IMAGE_META);
       await db.delete(predicates);
     });
   }
