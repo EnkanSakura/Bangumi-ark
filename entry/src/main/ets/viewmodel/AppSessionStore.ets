@@ -1,6 +1,5 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { ColorMetrics, CustomTheme, ThemeControl, window } from '@kit.ArkUI';
-import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { LocalTrackedRecord, UserProfile } from '../model/BangumiModels';
 import { BangumiRepository, RepoResponse } from '../model/BangumiRepository';
